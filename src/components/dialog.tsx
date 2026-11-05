@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 export function Dialog({
   title,
@@ -13,6 +13,7 @@ export function Dialog({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -22,8 +23,12 @@ export function Dialog({
     <dialog
       ref={ref}
       className={`dialog ${wide ? "dialog-wide" : ""}`}
-      onCancel={onClose}
-      aria-labelledby="dialog-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+      aria-labelledby={titleId}
       onClick={(event) => {
         if (event.target === ref.current) {
           const rect = ref.current!.getBoundingClientRect();
@@ -38,7 +43,7 @@ export function Dialog({
       }}
     >
       <div className="dialog-heading">
-        <h2 id="dialog-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <button
           type="button"
           className="icon-button"

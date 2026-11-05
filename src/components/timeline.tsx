@@ -9,6 +9,7 @@ import {
   MapPin,
   Paperclip,
   ArrowUpRight,
+  Ticket,
 } from "lucide-react";
 import {
   eventKinds,
@@ -34,6 +35,7 @@ export function Timeline({
   onEdit,
   onAdd,
   onDocuments,
+  compact = false,
 }: {
   trip: Trip;
   date: string;
@@ -41,6 +43,7 @@ export function Timeline({
   onEdit: (item: TripEvent) => void;
   onAdd: () => void;
   onDocuments: (eventId: string) => void;
+  compact?: boolean;
 }) {
   const events = eventsForDay(trip.events, date);
   const overnight = trip.events.filter(
@@ -51,8 +54,11 @@ export function Timeline({
       e.endLocal.slice(0, 10) >= date,
   );
   return (
-    <section className="timeline" aria-label="События выбранного дня">
-      <h2 className="day-heading">
+    <section
+      className={`timeline atlas-timeline${compact ? " is-compact" : ""}`}
+      aria-label="События выбранного дня"
+    >
+      <h2 className={compact ? "atlas-timeline-heading-hidden" : "day-heading"}>
         {formatDate(date, { weekday: "long", day: "numeric", month: "long" })}
       </h2>
       {overnight.map((e) => (
@@ -93,20 +99,24 @@ export function Timeline({
             const docs = documents.filter((d) =>
               linkedEventIds(d).includes(item.id),
             );
+            const documentLabel =
+              item.kind === "flight" || item.kind === "transport"
+                ? "Открыть билет"
+                : item.kind === "stay"
+                  ? "Бронь"
+                  : `Документы · ${docs.length}`;
             return (
-              <article className={`event-row event-${item.kind}`} key={item.id}>
-                <time className="event-time" dateTime={local}>
-                  {local.slice(11)}
-                  <span title={zone}>
-                    {zone.split("/").pop()?.replaceAll("_", " ")}
-                  </span>
-                </time>
-                <span className="timeline-dot" />
-                <span className="event-icon">
-                  <Icon size={22} strokeWidth={1.7} />
-                </span>
+              <article
+                className={`event-row event-${item.kind}`}
+                id={`timeline-event-${item.id}`}
+                key={item.id}
+              >
+                <span className="timeline-dot" aria-hidden="true" />
                 <div className="event-body">
                   <div className="event-title-row">
+                    <time className="event-time" dateTime={local} title={zone}>
+                      {local.slice(11)}
+                    </time>
                     <button
                       className="event-title"
                       onClick={() => onEdit(item)}
@@ -116,29 +126,46 @@ export function Timeline({
                         : ""}
                       {item.title}
                     </button>
-                    <button
-                      className="icon-button attach-event"
-                      aria-label={`Документы: ${item.title}`}
-                      title={
-                        docs.length
-                          ? `Документы: ${docs.length}`
-                          : "Прикрепить документ"
-                      }
-                      onClick={() => onDocuments(item.id)}
-                    >
-                      <Paperclip size={16} />
-                    </button>
-                    <button
-                      className="icon-button edit-event"
-                      aria-label={`Редактировать: ${item.title}`}
-                      onClick={() => onEdit(item)}
-                    >
-                      <Ellipsis size={20} />
-                    </button>
+                    <details className="atlas-event-menu">
+                      <summary aria-label={`Действия: ${item.title}`}>
+                        <Ellipsis size={20} aria-hidden="true" />
+                      </summary>
+                      <div
+                        onClick={(event) => {
+                          if (
+                            (event.target as HTMLElement).closest("button, a")
+                          )
+                            event.currentTarget
+                              .closest("details")
+                              ?.removeAttribute("open");
+                        }}
+                      >
+                        <button onClick={() => onEdit(item)}>
+                          <Icon size={17} aria-hidden="true" /> Редактировать
+                        </button>
+                        <button onClick={() => onDocuments(item.id)}>
+                          <Paperclip size={17} aria-hidden="true" />
+                          {docs.length
+                            ? "Все документы"
+                            : "Прикрепить документ"}
+                        </button>
+                        {compact && item.location && item.kind !== "flight" ? (
+                          <a
+                            href={mapLink(item.location)}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`Открыть адрес: ${item.location}`}
+                          >
+                            <MapPin size={17} aria-hidden="true" /> Открыть
+                            адрес
+                          </a>
+                        ) : null}
+                      </div>
+                    </details>
                   </div>
-                  {item.details ? (
-                    <p className="event-details">{item.details}</p>
-                  ) : null}
+                  <p className="atlas-event-zone">
+                    {zone.split("/").pop()?.replaceAll("_", " ")}
+                  </p>
                   {arrival ? (
                     <div className="event-end">
                       Отправление: {formatDate(item.date)}, {item.time} ·{" "}
@@ -165,26 +192,41 @@ export function Timeline({
                       </span>
                     </div>
                   ) : null}
-                  {item.location && item.kind !== "flight" ? (
-                    <a
-                      className="location-link"
-                      href={mapLink(item.location)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <MapPin size={15} />
-                      <span>{item.location}</span>
-                      <ArrowUpRight size={13} />
-                    </a>
-                  ) : null}
-                  {docs.length ? (
-                    <button
-                      className="document-link"
-                      onClick={() => onDocuments(item.id)}
-                    >
-                      <Paperclip size={14} />
-                      Документы · {docs.length}
-                    </button>
+                  <div className="atlas-event-actions">
+                    {docs.length ? (
+                      <button
+                        className={`atlas-document-action ${item.kind === "flight" || item.kind === "transport" ? "is-ticket" : ""}`}
+                        aria-label={`${documentLabel}: ${item.title}`}
+                        onClick={() => onDocuments(item.id)}
+                      >
+                        {item.kind === "flight" || item.kind === "transport" ? (
+                          <Ticket size={18} aria-hidden="true" />
+                        ) : (
+                          <Paperclip size={17} aria-hidden="true" />
+                        )}
+                        {documentLabel}
+                      </button>
+                    ) : null}
+                    {item.location && item.kind !== "flight" ? (
+                      <a
+                        className="location-link atlas-address-action"
+                        href={mapLink(item.location)}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`Адрес: ${item.location}`}
+                        title={item.location}
+                      >
+                        <MapPin size={17} aria-hidden="true" />
+                        <span>Адрес</span>
+                        <ArrowUpRight size={14} aria-hidden="true" />
+                      </a>
+                    ) : null}
+                  </div>
+                  {item.details ? (
+                    <details className="atlas-event-details">
+                      <summary>Детали события</summary>
+                      <p className="event-details">{item.details}</p>
+                    </details>
                   ) : null}
                 </div>
               </article>

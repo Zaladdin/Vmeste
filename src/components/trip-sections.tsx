@@ -125,7 +125,7 @@ function DocumentStub({
       <button
         className="button secondary"
         onClick={() => onDocuments(event.id)}
-        aria-label={`${count ? "Документы" : "Прикрепить документ"}: ${event.title}`}
+        aria-label={`${count ? "Открыть документы" : "Прикрепить документ"}: ${event.title}`}
       >
         {count ? "Открыть" : "Прикрепить"}
       </button>
@@ -418,17 +418,14 @@ export function People({
         onAdd={onEditMembers}
       />
       <PeopleDuplicates trip={trip} onApplied={onPeopleApplied} />
-      <PeopleDiscovery
-        trip={trip}
-        documents={documents}
-        onApplied={onPeopleApplied}
-      />
-      <p className="muted">
-        Свяжите людей из поездки с аккаунтами после приглашения в комнату.
-      </p>
-      <button className="button secondary" onClick={onOpenRooms}>
-        Связать с аккаунтами в комнате
-      </button>
+      <div className="people-room-link">
+        <p className="muted">
+          Свяжите участников с аккаунтами в общей комнате.
+        </p>
+        <button className="button secondary" onClick={onOpenRooms}>
+          <Users size={18} aria-hidden="true" /> Пригласить и связать
+        </button>
+      </div>
       {trip.members.length ? (
         <div className="people-list">
           {trip.members.map((person) => {
@@ -455,7 +452,6 @@ export function People({
             );
             return (
               <article className="person-card" key={person.id}>
-                <CopyValue label="ID участника" value={person.id} />
                 <div className="person-card-header">
                   <span
                     className="person-initials person-initials-large"
@@ -470,6 +466,10 @@ export function People({
                     </p>
                   </div>
                 </div>
+                <details className="person-identity">
+                  <summary>ID участника</summary>
+                  <CopyValue label="ID участника" value={person.id} />
+                </details>
                 <div className="person-bookings">
                   {events.length ? (
                     events.map((event) => {
@@ -539,6 +539,16 @@ export function People({
           </button>
         </div>
       )}
+      {documents.length ? (
+        <details className="people-document-tools">
+          <summary>Найти людей в документах</summary>
+          <PeopleDiscovery
+            trip={trip}
+            documents={documents}
+            onApplied={onPeopleApplied}
+          />
+        </details>
+      ) : null}
     </section>
   );
 }

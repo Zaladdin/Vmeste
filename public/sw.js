@@ -1,6 +1,6 @@
 const ROOT = new URL("./", self.registration.scope).pathname;
 const PREFIX = `vmeste-shell:${ROOT}:`;
-const CACHE = `${PREFIX}v4`;
+const CACHE = `${PREFIX}v5`;
 const asset = (name) => `${ROOT}${name}`;
 const shellAssets = ["istanbul.png", "icon.svg", "manifest.webmanifest"].map(
   asset,

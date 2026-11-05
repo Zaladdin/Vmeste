@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "./atlas.css";
 import { publicPath } from "@/lib/deployment";
 export const metadata: Metadata = {
   title: "Вместе — план вашей поездки",
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#284e3f",
+  themeColor: "#111111",
 };
 export default function RootLayout({
   children,

@@ -1,0 +1,246 @@
+import { instantOf, type Trip, type TripEvent } from "./model";
+
+export type MapCoordinate = { lat: number; lon: number };
+export type MapSearchResult = MapCoordinate & { label: string };
+export type MapPlace = {
+  query: string;
+  title: string;
+  eventIds: string[];
+  coordinate: MapCoordinate | null;
+};
+
+const normalized = (value: string) =>
+  value.normalize("NFKC").trim().replace(/\s+/gu, " ");
+const queryKey = (value: string) => normalized(value).toLocaleLowerCase("ru");
+const MAX_PLACES = 12;
+
+/** Labels may flip around the marker; the 44px numbered anchor stays put. */
+export function mapLabelLayout(
+  anchorX: number,
+  mapWidth: number,
+  preferredWidth: number,
+): { side: "left" | "right"; maxWidth: number } {
+  const right = mapWidth - anchorX + 22 - 12;
+  const left = anchorX + 22 - 12;
+  const side = right < preferredWidth && left > right ? "left" : "right";
+  return {
+    side,
+    maxWidth: Math.max(
+      44,
+      Math.min(preferredWidth, side === "left" ? left : right),
+    ),
+  };
+}
+
+function validCoordinate(lat: unknown, lon: unknown): lat is number {
+  return (
+    typeof lat === "number" &&
+    Number.isFinite(lat) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    typeof lon === "number" &&
+    Number.isFinite(lon) &&
+    lon >= -180 &&
+    lon <= 180
+  );
+}
+
+export function parseMapCoordinate(value: string): MapCoordinate | null {
+  const match = normalized(value).match(
+    /^(?:geo:)?(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/u,
+  );
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lon = Number(match[2]);
+  return validCoordinate(lat, lon) ? { lat, lon } : null;
+}
+
+/** Flight locations describe departure airports, not an arrival-side city point. */
+export function mapPlacesForDay(
+  trip: Trip,
+  day: string,
+): { places: MapPlace[]; omitted: number } {
+  const events = trip.events.filter((event) => {
+    if (event.kind === "flight" || !event.location.trim()) return false;
+    return (
+      event.date === day ||
+      (event.kind === "stay" &&
+        event.date < day &&
+        !!event.endLocal &&
+        event.endLocal.slice(0, 10) >= day)
+    );
+  });
+  const time = (event: TripEvent) =>
+    instantOf(`${event.date}T${event.time}`, event.timeZone);
+  const grouped = new Map<string, MapPlace>();
+  for (const event of [...events].sort((a, b) => time(a) - time(b))) {
+    const query = normalized(event.location);
+    const key = queryKey(query);
+    const previous = grouped.get(key);
+    if (previous) previous.eventIds.push(event.id);
+    else
+      grouped.set(key, {
+        query,
+        title: event.title,
+        eventIds: [event.id],
+        coordinate: parseMapCoordinate(query),
+      });
+  }
+  const all = [...grouped.values()];
+  return {
+    places: all.slice(0, MAX_PLACES),
+    omitted: Math.max(0, all.length - MAX_PLACES),
+  };
+}
+
+export function parsePhotonResults(value: unknown): MapSearchResult[] {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("features" in value) ||
+    !Array.isArray(value.features)
+  )
+    return [];
+  const results: MapSearchResult[] = [];
+  for (const item of value.features.slice(0, 12)) {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      !item.geometry ||
+      item.geometry.type !== "Point" ||
+      !Array.isArray(item.geometry.coordinates)
+    )
+      continue;
+    const [lon, lat] = item.geometry.coordinates;
+    if (!validCoordinate(lat, lon)) continue;
+    const properties =
+      item.properties && typeof item.properties === "object"
+        ? item.properties
+        : {};
+    const parts = [
+      properties.name,
+      properties.street,
+      properties.city,
+      properties.state,
+      properties.country,
+    ].filter(
+      (part): part is string => typeof part === "string" && !!part.trim(),
+    );
+    const label =
+      [...new Set(parts.map(normalized))].join(", ").slice(0, 400) ||
+      `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    if (!results.some((result) => result.lat === lat && result.lon === lon))
+      results.push({ lat, lon, label });
+    if (results.length === 3) break;
+  }
+  return results;
+}
+
+const abortError = () => new DOMException("Поиск отменён", "AbortError");
+function checkAbort(signal?: AbortSignal) {
+  if (signal?.aborted) throw abortError();
+}
+function waitFor(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    checkAbort(signal);
+    const abort = () => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+type LookupOptions = {
+  fetcher?: (url: string, options?: RequestInit) => Promise<Response>;
+  now?: () => number;
+  wait?: (milliseconds: number, signal?: AbortSignal) => Promise<void>;
+  endpoint?: string;
+};
+
+/** Per mounted account workspace: no cross-account or persistent address cache. */
+export function createPlaceLookup(options: LookupOptions = {}) {
+  const cache = new Map<string, MapSearchResult[]>();
+  const fetcher = options.fetcher ?? fetch;
+  const now = options.now ?? Date.now;
+  const wait = options.wait ?? waitFor;
+  const endpoint = options.endpoint || "https://photon.komoot.io/api/";
+  let nextAllowedAt = 0;
+  let queue: Promise<unknown> = Promise.resolve();
+  return {
+    peek(query: string) {
+      return cache.get(queryKey(query));
+    },
+    search(query: string, signal?: AbortSignal): Promise<MapSearchResult[]> {
+      const key = queryKey(query);
+      const task = queue.then(async () => {
+        checkAbort(signal);
+        const cached = cache.get(key);
+        if (cached) return cached;
+        const clean = normalized(query);
+        if (!clean || clean.length > 300) return [];
+        const delay = nextAllowedAt - now();
+        if (delay > 0) await wait(delay, signal);
+        checkAbort(signal);
+        nextAllowedAt = now() + 1100;
+        const url = new URL(endpoint);
+        if (
+          url.protocol !== "https:" &&
+          !(
+            url.protocol === "http:" &&
+            ["localhost", "127.0.0.1"].includes(url.hostname)
+          )
+        )
+          throw new Error("Адрес сервиса карты должен использовать HTTPS");
+        url.searchParams.set("q", clean);
+        url.searchParams.set("limit", "3");
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        signal?.addEventListener("abort", abort, { once: true });
+        const timer = setTimeout(abort, 12000);
+        try {
+          const response = await fetcher(url.toString(), {
+            signal: controller.signal,
+            credentials: "omit",
+          });
+          if (!response.ok)
+            throw new Error(
+              "Поиск мест временно недоступен. Попробуйте позже.",
+            );
+          if (Number(response.headers.get("content-length")) > 300000)
+            throw new Error("Сервис карты вернул слишком большой ответ");
+          const data: unknown = await response.json();
+          checkAbort(signal);
+          if (
+            !data ||
+            typeof data !== "object" ||
+            !("features" in data) ||
+            !Array.isArray(data.features)
+          )
+            throw new Error(
+              "Сервис карты вернул неожиданный ответ. Попробуйте позже.",
+            );
+          const result = parsePhotonResults(data);
+          cache.set(key, result);
+          return result;
+        } catch (error) {
+          if (signal?.aborted) throw abortError();
+          if (error instanceof DOMException && error.name === "AbortError")
+            throw new Error(
+              "Поиск места занял слишком долго. Попробуйте позже.",
+            );
+          throw error;
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", abort);
+        }
+      });
+      queue = task.catch(() => undefined);
+      return task;
+    },
+  };
+}

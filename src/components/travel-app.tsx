@@ -5,26 +5,20 @@ import {
   FileText,
   Plus,
   Laptop,
-  ChevronRight,
   Users,
-  Ellipsis,
   Download,
   Upload,
   Trash2,
   Check,
-  Menu,
   X,
-  BedDouble,
-  Plane,
   CircleHelp,
-  Compass,
+  MapPin,
+  Settings,
 } from "lucide-react";
 import {
   daysOfTrip,
   exportTrip,
   importTrip,
-  formatDate,
-  sampleTrip,
   MAX_PLAN_BYTES,
   type Trip,
   type TripEvent,
@@ -41,14 +35,25 @@ import { createBackup, restoreBackup } from "@/lib/backup";
 import { AppAccess } from "./app-access";
 import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
+import { AtlasMap } from "./atlas-map";
+import {
+  AtlasHeader,
+  AtlasNavigation,
+  AtlasTravelers,
+  AtlasDaySelect,
+  type AtlasTab,
+} from "./atlas-chrome";
+import { atlasDate, initialAtlasDay } from "@/lib/atlas-day";
 
-type Tab = "plan" | "tickets" | "stays" | "people" | "documents" | "places";
+type Tab = AtlasTab;
 type Editor =
   | { type: "trip"; item?: Trip }
   | { type: "event"; item?: TripEvent; kind?: TripEvent["kind"] }
   | { type: "members" }
   | { type: "delete" }
   | { type: "about" }
+  | { type: "account" }
+  | { type: "more" }
   | null;
 const errorText = (error: unknown) =>
   error instanceof Error
@@ -84,7 +89,7 @@ function TravelWorkspace() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [panelExpanded, setPanelExpanded] = useState(false);
   const [roomsOpen, setRoomsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
@@ -100,13 +105,23 @@ function TravelWorkspace() {
   const trip = trips.find((t) => t.id === activeId);
 
   useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 900px)");
+    const collapseOnDesktop = () => {
+      if (desktop.matches) setPanelExpanded(false);
+    };
+    collapseOnDesktop();
+    desktop.addEventListener("change", collapseOnDesktop);
+    return () => desktop.removeEventListener("change", collapseOnDesktop);
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     initializeTrips()
       .then((items) => {
         if (cancelled) return;
         setTrips(items);
         activate(items[0]?.id ?? "");
-        setDate(items[0]?.startDate ?? "");
+        setDate(items[0] ? initialAtlasDay(items[0]) : "");
       })
       .catch((e) => {
         if (!cancelled) setError(errorText(e));
@@ -133,42 +148,6 @@ function TravelWorkspace() {
       cancelled = true;
     };
   }, [activeId]);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const sidebar = document.getElementById("sidebar");
-    document.getElementById("sidebar-close")?.focus();
-    function keyboard(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setMenuOpen(false);
-        return;
-      }
-      if (event.key !== "Tab" || !sidebar) return;
-      const controls = [
-        ...sidebar.querySelectorAll<HTMLElement>(
-          "a[href], button:not(:disabled)",
-        ),
-      ].filter(
-        (element) =>
-          element.getClientRects().length &&
-          getComputedStyle(element).visibility !== "hidden",
-      );
-      const first = controls[0],
-        last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last?.focus();
-      }
-      if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first?.focus();
-      }
-    }
-    window.addEventListener("keydown", keyboard);
-    return () => {
-      window.removeEventListener("keydown", keyboard);
-      document.getElementById("menu-trigger")?.focus();
-    };
-  }, [menuOpen]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(""), 5000);
@@ -251,11 +230,12 @@ function TravelWorkspace() {
     }
   }
   function selectTrip(next: Trip) {
+    setEditor(null);
     activate(next.id);
-    setDate(next.startDate);
+    setDate(initialAtlasDay(next));
+    setPanelExpanded(false);
     setTab("plan");
     setDocEvent(undefined);
-    setMenuOpen(false);
     setError("");
   }
   async function refreshDocuments() {
@@ -368,7 +348,7 @@ function TravelWorkspace() {
       setTrips((current) => current.filter((item) => item.id !== trip.id));
       if (activeIdRef.current === trip.id) {
         activate(rest[0]?.id ?? "");
-        setDate(rest[0]?.startDate ?? "");
+        setDate(rest[0] ? initialAtlasDay(rest[0]) : "");
       }
       setEditor(null);
       setToast("Поездка и её документы удалены с устройства");
@@ -381,220 +361,80 @@ function TravelWorkspace() {
   function showDocuments(eventId?: string) {
     setDocEvent(eventId);
     setTab("documents");
-    setMenuOpen(false);
   }
   const days = trip ? daysOfTrip(trip.startDate, trip.endDate) : [];
   const selectedDate = days.includes(date) ? date : (trip?.startDate ?? "");
 
+  function navigate(next: Tab) {
+    setTab(next);
+    setEditor(null);
+    setPanelExpanded(false);
+    if (next === "documents") setDocEvent(undefined);
+  }
+  function openRooms() {
+    setEditor(null);
+    setRoomsOpen(true);
+  }
+  const today = trip ? atlasDate(trip.timeZone) : "";
+
   return (
-    <div className="app-shell">
+    <div
+      className={`atlas-shell ${tab === "plan" && trip ? "atlas-map-mode" : "atlas-list-mode"}`}
+    >
       <a href="#main-content" className="skip-link">
         К плану поездки
       </a>
-      <aside id="sidebar" className={`sidebar ${menuOpen ? "is-open" : ""}`}>
-        <a
-          href={publicPath("/")}
-          className="brand"
-          aria-label="Вместе — главная"
+      {trip ? (
+        <div
+          className="atlas-map-surface"
+          aria-hidden={tab !== "plan" || panelExpanded}
+          inert={tab !== "plan" || panelExpanded}
         >
-          <Compass className="brand-compass" size={30} aria-hidden="true" />
-          вместе
-        </a>
-        <button
-          id="sidebar-close"
-          className="mobile-menu-close icon-button"
-          onClick={() => setMenuOpen(false)}
-          aria-label="Закрыть меню"
-        >
-          <X size={20} />
-        </button>
-        <nav className="primary-nav" aria-label="Главная навигация">
-          {[
-            { id: "plan", label: "Мои поездки", Icon: Luggage },
-            { id: "tickets", label: "Билеты", Icon: Plane },
-            { id: "stays", label: "Проживание", Icon: BedDouble },
-            { id: "people", label: "Люди", Icon: Users },
-            { id: "documents", label: "Документы", Icon: FileText },
-          ].map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              className={tab === id ? "nav-item selected" : "nav-item"}
-              aria-current={tab === id ? "page" : undefined}
-              onClick={() => {
-                if (id === "documents") showDocuments();
-                else setTab(id as Tab);
-                setMenuOpen(false);
-              }}
-            >
-              <Icon size={21} />
-              {label}
-            </button>
-          ))}
-        </nav>
-        <div className="trip-list-heading">
-          <span>Ваши поездки</span>
-          <button
-            className="icon-button"
-            onClick={() => setEditor({ type: "trip" })}
-            aria-label="Создать поездку"
-            disabled={loading}
-          >
-            <Plus size={17} />
-          </button>
+          <AtlasMap
+            key={trip.id}
+            trip={trip}
+            date={selectedDate}
+            onSelectEvent={(eventId) => {
+              const item = trip.events.find((event) => event.id === eventId);
+              if (item) setEditor({ type: "event", item });
+            }}
+          />
         </div>
-        <div className="trip-list">
-          {trips.map((t) => (
-            <button
-              className={`trip-pick ${t.id === activeId ? "active" : ""}`}
-              key={t.id}
-              onClick={() => selectTrip(t)}
-            >
-              <span className="trip-pick-dot" />
-              <span>
-                <strong>{t.destination}</strong>
-                <small>
-                  {formatDate(t.startDate, { day: "numeric", month: "short" })}{" "}
-                  — {formatDate(t.endDate, { day: "numeric", month: "short" })}
-                </small>
-              </span>
-            </button>
-          ))}
-        </div>
-        <button
-          className="new-trip-button"
-          onClick={() => setEditor({ type: "trip" })}
-          disabled={loading}
-        >
-          <Plus size={17} />
-          Новая поездка
-        </button>
-        <div className="sidebar-bottom">
-          <div>
-            <Laptop size={20} />
-            <span>
-              На этом устройстве
-              <i />
-            </span>
-          </div>
-          <p>
-            {offlineReady
-              ? "План доступен без интернета"
-              : "Данные хранятся в браузере"}
-          </p>
-          <button
-            className="text-button"
-            onClick={() => setEditor({ type: "about" })}
-          >
-            <CircleHelp size={14} />
-            Как это работает
-          </button>
-        </div>
-      </aside>
-      {menuOpen ? (
-        <button
-          className="mobile-scrim"
-          aria-label="Закрыть меню"
-          onClick={() => setMenuOpen(false)}
+      ) : null}
+      <AtlasHeader
+        trips={trips}
+        trip={trip}
+        accountName={account.session?.user.email?.split("@")[0] ?? "Я"}
+        onTrip={selectTrip}
+        onAccount={() => setEditor({ type: "account" })}
+        onCreate={() => setEditor({ type: "trip" })}
+        onHome={() => navigate("plan")}
+      />
+      {trip && tab === "plan" ? (
+        <AtlasTravelers
+          trip={trip}
+          onPeople={() => navigate("people")}
+          onInvite={openRooms}
         />
       ) : null}
-      <main id="main-content" className="main" inert={menuOpen}>
-        <div className="mobile-topbar">
-          <button
-            className="icon-button"
-            id="menu-trigger"
-            aria-label="Открыть меню"
-            aria-expanded={menuOpen}
-            aria-controls="sidebar"
-            onClick={() => setMenuOpen(true)}
-          >
-            <Menu size={22} />
-          </button>
-          <span className="brand">
-            <Compass className="brand-compass" size={26} aria-hidden="true" />
-            вместе
-          </span>
-          <button
-            className="icon-button"
-            aria-label="Новая поездка"
-            onClick={() => setEditor({ type: "trip" })}
-          >
-            <Plus size={22} />
-          </button>
-        </div>
-        <CloudAccount account={account} disabled={busy} compact />
-        {account.session ? (
-          <RoomsHub
-            key={account.session.user.id}
-            userId={account.session.user.id}
-            trip={trip}
-            open={roomsOpen}
-            onToggle={setRoomsOpen}
-          />
-        ) : null}
-        <div className="breadcrumb">
-          <span>Мои поездки</span>
-          <ChevronRight size={14} />
-          <span>{trip?.destination ?? "Путешествия начинаются здесь"}</span>
-          {trip ? (
-            <details className="trip-actions" key={trip.id}>
-              <summary aria-label="Действия с поездкой">
-                <Ellipsis size={21} />
-              </summary>
-              <div
-                className="actions-menu"
-                onClick={(event) => {
-                  if ((event.target as HTMLElement).closest("button")) {
-                    event.currentTarget
-                      .closest("details")
-                      ?.removeAttribute("open");
-                  }
-                }}
-              >
-                <button onClick={() => setEditor({ type: "trip", item: trip })}>
-                  <Luggage size={16} />
-                  Настройки поездки
-                </button>
-                <button onClick={download}>
-                  <Download size={16} />
-                  Экспорт плана без файлов
-                </button>
-                <button onClick={() => importInput.current?.click()}>
-                  <Upload size={16} />
-                  Импорт плана JSON
-                </button>
-                <button disabled={busy} onClick={() => void downloadBackup()}>
-                  <Download size={16} /> Резервная копия с документами
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() => backupInput.current?.click()}
-                >
-                  <Upload size={16} /> Восстановить копию с документами
-                </button>
-                <button
-                  className="danger-text"
-                  onClick={() => setEditor({ type: "delete" })}
-                >
-                  <Trash2 size={16} />
-                  Удалить поездку
-                </button>
-              </div>
-            </details>
-          ) : null}
-        </div>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={`atlas-main ${panelExpanded ? "atlas-panel-expanded" : ""}`}
+      >
         <input
           ref={importInput}
           type="file"
           accept=".json,application/json"
           hidden
-          onChange={(e) => void uploadPlan(e.target.files?.[0])}
+          onChange={(event) => void uploadPlan(event.target.files?.[0])}
         />
         <input
           ref={backupInput}
           type="file"
           accept=".json,application/json"
           hidden
-          onChange={(e) => void uploadBackup(e.target.files?.[0])}
+          onChange={(event) => void uploadBackup(event.target.files?.[0])}
         />
         {error ? (
           <div className="global-error" role="alert">
@@ -610,170 +450,70 @@ function TravelWorkspace() {
         ) : null}
         {loading ? (
           <div className="loading-state">
-            <span className="brand-mark" />
             <p>Открываем ваши поездки…</p>
           </div>
         ) : trip ? (
-          <>
-            <header className="trip-heading">
-              <div>
-                <h1>{trip.title}</h1>
-                <p className="trip-period">
-                  {formatDate(trip.startDate)} —{" "}
-                  {formatDate(trip.endDate, {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  })}
-                  <span>·</span>
-                  {days.length}{" "}
-                  {days.length === 1
-                    ? "день"
-                    : days.length < 5
-                      ? "дня"
-                      : "дней"}
-                </p>
-              </div>
-              <div className="trip-heading-actions">
-                <button
-                  className="button primary"
-                  onClick={() => setEditor({ type: "event" })}
-                  disabled={busy}
-                >
-                  <Plus size={20} />
-                  Добавить событие
-                </button>
-              </div>
-            </header>
-            <nav className="tab-bar" aria-label="Разделы поездки">
-              {(
-                [
-                  { id: "plan", label: "План поездки" },
-                  { id: "tickets", label: "Билеты" },
-                  { id: "stays", label: "Проживание" },
-                  { id: "people", label: "Люди" },
-                  { id: "documents", label: "Документы" },
-                  { id: "places", label: "Места" },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  className={tab === t.id ? "tab active" : "tab"}
-                  aria-current={tab === t.id ? "page" : undefined}
-                  onClick={() => {
-                    setTab(t.id);
-                    if (t.id === "documents") setDocEvent(undefined);
-                  }}
-                >
-                  {t.label}
-                  {t.id === "documents" && documents.length ? (
-                    <span className="tab-count">{documents.length}</span>
-                  ) : null}
-                </button>
-              ))}
-            </nav>
+          <section
+            className="atlas-sheet"
+            aria-label={
+              tab === "plan" ? "Маршрут поездки" : "Содержимое поездки"
+            }
+          >
             {tab === "plan" ? (
-              <div className="plan-layout">
-                <div className="plan-main">
-                  <div className="day-selector" aria-label="Выбрать день">
-                    {days.map((day) => (
-                      <button
-                        key={day}
-                        aria-pressed={selectedDate === day}
-                        className={
-                          selectedDate === day ? "day selected" : "day"
-                        }
-                        onClick={() => setDate(day)}
-                      >
-                        <strong>{formatDate(day, { day: "numeric" })}</strong>
-                        <span>{formatDate(day, { weekday: "short" })}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <Timeline
-                    trip={trip}
+              <>
+                <button
+                  className="atlas-sheet-handle"
+                  aria-label={
+                    panelExpanded ? "Свернуть план" : "Развернуть план"
+                  }
+                  aria-expanded={panelExpanded}
+                  onClick={() => setPanelExpanded((current) => !current)}
+                >
+                  <span />
+                </button>
+                <div className="atlas-sheet-heading">
+                  <h1>
+                    {selectedDate === today
+                      ? "Маршрут сегодня"
+                      : "Маршрут на день"}
+                  </h1>
+                  <AtlasDaySelect
+                    days={days}
                     date={selectedDate}
-                    documents={documents}
-                    onEdit={(item) => setEditor({ type: "event", item })}
-                    onAdd={() => setEditor({ type: "event" })}
-                    onDocuments={showDocuments}
+                    onChange={setDate}
                   />
                 </div>
-                <aside className="trip-summary">
-                  <h2>Всё под рукой</h2>
-                  {[
-                    {
-                      kind: "tickets",
-                      title: "Билеты",
-                      description: "Билеты и детали перелёта",
-                      Icon: Plane,
-                    },
-                    {
-                      kind: "stays",
-                      title: "Проживание",
-                      description: "Отель, адрес и бронирование",
-                      Icon: BedDouble,
-                    },
-                    {
-                      kind: "people",
-                      title: "Люди",
-                      description: "Пассажиры и гости поездки",
-                      Icon: Users,
-                    },
-                  ].map(({ kind, title, description, Icon }) => (
+                <nav
+                  className="atlas-segments"
+                  aria-label="Бронирования поездки"
+                >
+                  {(
+                    [
+                      { id: "plan", label: "План" },
+                      { id: "tickets", label: "Билеты" },
+                      { id: "stays", label: "Жильё" },
+                    ] as const
+                  ).map((item) => (
                     <button
-                      className="summary-row"
-                      key={kind}
-                      onClick={() => {
-                        setTab(kind as Tab);
-                      }}
+                      key={item.id}
+                      aria-current={tab === item.id ? "page" : undefined}
+                      className={tab === item.id ? "active" : ""}
+                      onClick={() => navigate(item.id)}
                     >
-                      <span className="event-icon">
-                        <Icon size={22} strokeWidth={1.7} />
-                      </span>
-                      <span>
-                        <strong>{title}</strong>
-                        <small>{description}</small>
-                      </span>
-                      <ChevronRight size={16} />
+                      {item.label}
                     </button>
                   ))}
-                  <div className="local-panel">
-                    <Laptop size={24} strokeWidth={1.7} />
-                    <div>
-                      <h3>Поездка на этом устройстве</h3>
-                      <p>
-                        План и документы хранятся в этом браузере.{" "}
-                        {offlineReady
-                          ? "Можно открыть без интернета."
-                          : "Облачная синхронизация ещё не подключена."}
-                      </p>
-                    </div>
-                  </div>
-                  {trip.id === sampleTrip.id ? (
-                    <p className="sample-note">
-                      Это пример поездки. Изменяйте его или{" "}
-                      <button
-                        className="text-button"
-                        onClick={() => setEditor({ type: "trip" })}
-                      >
-                        создайте свою
-                      </button>
-                      .
-                    </p>
-                  ) : null}
-                  <button
-                    className="export-link text-button"
-                    onClick={download}
-                  >
-                    <Download size={15} />
-                    Сохранить копию плана
-                  </button>
-                  <p className="export-hint">
-                    JSON-файл · без прикреплённых документов
-                  </p>
-                </aside>
-              </div>
+                </nav>
+                <Timeline
+                  compact
+                  trip={trip}
+                  date={selectedDate}
+                  documents={documents}
+                  onEdit={(item) => setEditor({ type: "event", item })}
+                  onAdd={() => setEditor({ type: "event" })}
+                  onDocuments={showDocuments}
+                />
+              </>
             ) : tab === "tickets" ? (
               <Tickets
                 trip={trip}
@@ -799,12 +539,7 @@ function TravelWorkspace() {
                   await refreshDocuments();
                 }}
                 onEditMembers={() => setEditor({ type: "members" })}
-                onOpenRooms={() => {
-                  setRoomsOpen(true);
-                  document
-                    .getElementById("rooms-hub")
-                    ?.scrollIntoView({ behavior: "smooth" });
-                }}
+                onOpenRooms={openRooms}
                 onEvent={(item) => setEditor({ type: "event", item })}
                 onDocuments={showDocuments}
               />
@@ -832,11 +567,11 @@ function TravelWorkspace() {
                 onAdd={() => setEditor({ type: "event" })}
               />
             )}
-          </>
+          </section>
         ) : (
           <div className="empty-trips">
             <span className="event-icon">
-              <Luggage size={35} />
+              <MapPin size={35} />
             </span>
             <h1>
               {error ? "Не удалось открыть поездки" : "Ваша следующая история"}
@@ -855,7 +590,10 @@ function TravelWorkspace() {
             </button>
             <button
               className="text-button"
-              onClick={() => importInput.current?.click()}
+              onClick={() => {
+                setEditor(null);
+                importInput.current?.click();
+              }}
             >
               <Upload size={16} />
               Импортировать сохранённый план
@@ -863,17 +601,24 @@ function TravelWorkspace() {
             <button
               className="text-button"
               disabled={busy}
-              onClick={() => backupInput.current?.click()}
+              onClick={() => {
+                setEditor(null);
+                backupInput.current?.click();
+              }}
             >
-              <Upload size={16} /> Восстановить копию с документами
+              <Upload size={16} />
+              Восстановить копию с документами
             </button>
           </div>
         )}
-        <footer className="main-footer">
-          <span>Билеты и брони хранятся на этом устройстве.</span>
-          <span>{offlineReady ? "Доступно без интернета" : "вместе"}</span>
-        </footer>
       </main>
+      <AtlasNavigation
+        tab={tab}
+        disabled={!trip || loading}
+        onTab={navigate}
+        onMore={() => setEditor({ type: "more" })}
+        moreOpen={editor?.type === "more"}
+      />
       {toast ? (
         <div className="toast" role="status">
           <Check size={18} />
@@ -886,6 +631,136 @@ function TravelWorkspace() {
             <X size={16} />
           </button>
         </div>
+      ) : null}
+      {roomsOpen && account.session ? (
+        <Dialog
+          title="Комнаты и приглашения"
+          onClose={() => setRoomsOpen(false)}
+          wide
+        >
+          <RoomsHub
+            key={account.session.user.id}
+            userId={account.session.user.id}
+            trip={trip}
+            open
+            onToggle={(open) => setRoomsOpen(open)}
+          />
+        </Dialog>
+      ) : null}
+      {editor?.type === "account" ? (
+        <Dialog title="Ваш аккаунт" onClose={() => setEditor(null)}>
+          <CloudAccount account={account} disabled={busy} compact />
+          <div className="atlas-menu-list">
+            <button onClick={openRooms}>
+              <Users size={20} />
+              Комнаты и приглашения
+            </button>
+            <button onClick={() => setEditor({ type: "about" })}>
+              <CircleHelp size={20} />
+              Как это работает
+            </button>
+          </div>
+        </Dialog>
+      ) : null}
+      {editor?.type === "more" ? (
+        <Dialog
+          title={trip?.title ?? "Ваши поездки"}
+          onClose={() => setEditor(null)}
+        >
+          <div className="atlas-menu-list">
+            {trip ? (
+              <>
+                <button onClick={() => navigate("documents")}>
+                  <FileText size={20} />
+                  Документы
+                  <span className="atlas-menu-count">{documents.length}</span>
+                </button>
+                <button onClick={() => navigate("places")}>
+                  <MapPin size={20} />
+                  Места и адреса
+                </button>
+                <button onClick={() => setEditor({ type: "event" })}>
+                  <Plus size={20} />
+                  Добавить событие
+                </button>
+                <button onClick={() => setEditor({ type: "trip", item: trip })}>
+                  <Settings size={20} />
+                  Настройки поездки
+                </button>
+              </>
+            ) : null}
+            <button onClick={openRooms}>
+              <Users size={20} />
+              Комнаты и приглашения
+            </button>
+            <button onClick={() => setEditor({ type: "trip" })}>
+              <Luggage size={20} />
+              Новая поездка
+            </button>
+            {trip ? (
+              <>
+                <button
+                  onClick={() => {
+                    setEditor(null);
+                    download();
+                  }}
+                >
+                  <Download size={20} />
+                  Экспорт плана без файлов
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setEditor(null);
+                    void downloadBackup();
+                  }}
+                >
+                  <Download size={20} />
+                  Резервная копия с документами
+                </button>
+              </>
+            ) : null}
+            <button
+              onClick={() => {
+                setEditor(null);
+                importInput.current?.click();
+              }}
+            >
+              <Upload size={20} />
+              Импорт плана JSON
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => {
+                setEditor(null);
+                backupInput.current?.click();
+              }}
+            >
+              <Upload size={20} />
+              Восстановить копию с документами
+            </button>
+            <button onClick={() => setEditor({ type: "about" })}>
+              <CircleHelp size={20} />
+              Как это работает
+            </button>
+            {trip ? (
+              <button
+                className="danger-text"
+                onClick={() => setEditor({ type: "delete" })}
+              >
+                <Trash2 size={20} />
+                Удалить поездку
+              </button>
+            ) : null}
+          </div>
+          <p className="atlas-storage-note">
+            <Laptop size={16} />
+            План и оригиналы документов хранятся в этом браузере.{" "}
+            {offlineReady
+              ? "Оболочка приложения сохранена. Для проверки входа и карты нужен интернет."
+              : "Сохраните резервную копию перед сменой устройства."}
+          </p>
+        </Dialog>
       ) : null}
       {editor?.type === "trip" ? (
         <TripEditor
@@ -953,15 +828,15 @@ function TravelWorkspace() {
               личные документы: храните её в надёжном месте.
             </p>
             <p>
-              Имена участников помогают распределять события. Приглашения и
-              синхронизация между устройствами пока не подключены. Билеты и
-              бронь отеля распознаются при загрузке. Основной способ — через
-              локальный Codex CLI с твоим аккаунтом и его лимитами. Для этого
-              нужен интернет; результат сохраняется здесь.
+              Участников можно пригласить в комнату с общим планом. Личные
+              поездки автоматически между устройствами пока не синхронизируются.
+              Билеты и бронь отеля распознаются при загрузке. Основной способ —
+              через локальный Codex CLI с твоим аккаунтом и его лимитами. Для
+              этого нужен интернет; результат сохраняется здесь.
             </p>
             <p>
               {offlineReady
-                ? "Приложение подготовлено к открытию без интернета на этом устройстве. Внешние карты требуют подключения."
+                ? "Оболочка приложения сохранена на этом устройстве. Для новой проверки входа и загрузки карты нужен интернет."
                 : "Для первого открытия нужен интернет или доступ к локальному серверу. В режиме разработки офлайн-запуск не включён."}
             </p>
           </div>

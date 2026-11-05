@@ -1,0 +1,233 @@
+import { describe, expect, it, vi } from "vitest";
+import { sampleTrip, type TripEvent } from "./model";
+import {
+  createPlaceLookup,
+  mapPlacesForDay,
+  mapLabelLayout,
+  parseMapCoordinate,
+  parsePhotonResults,
+} from "./atlas-map";
+
+const event = (patch: Partial<TripEvent>): TripEvent => ({
+  id: "event",
+  kind: "activity",
+  title: "A public place",
+  date: "2027-05-10",
+  time: "12:00",
+  timeZone: "Europe/Istanbul",
+  location: "Galata Tower, Istanbul",
+  details: "Private booking code and passenger names must never be queried",
+  memberIds: [],
+  ...patch,
+});
+
+const feature = (lon: unknown, lat: unknown, name = "Galata Tower") => ({
+  type: "Feature",
+  geometry: { type: "Point", coordinates: [lon, lat] },
+  properties: { name, city: "Istanbul", country: "Türkiye" },
+});
+
+describe("Atlas map places", () => {
+  it("keeps a marker label inside the map without moving its numbered geographic anchor", () => {
+    expect(mapLabelLayout(260, 390, 200)).toEqual({
+      side: "left",
+      maxWidth: 200,
+    });
+    expect(mapLabelLayout(70, 390, 200)).toEqual({
+      side: "right",
+      maxWidth: 200,
+    });
+    expect(mapLabelLayout(160, 320, 225)).toEqual({
+      side: "right",
+      maxWidth: 170,
+    });
+  });
+  it("uses only selected-day public location fields and keeps an ongoing hotel", () => {
+    const trip = {
+      ...sampleTrip,
+      events: [
+        event({ id: "walk", time: "17:00" }),
+        event({
+          id: "flight",
+          kind: "flight",
+          location: "Departure airport in Baku",
+        }),
+        event({ id: "tomorrow", date: "2027-05-11" }),
+        event({ id: "no-address", location: "" }),
+        event({
+          id: "hotel",
+          kind: "stay",
+          date: "2027-05-09",
+          endLocal: "2027-05-12T12:00",
+          endTimeZone: "Europe/Istanbul",
+          location: "Karaköy Rooms, Istanbul",
+        }),
+      ],
+    };
+    const selection = mapPlacesForDay(trip, "2027-05-10");
+    expect(selection.places.map((p) => p.eventIds)).toEqual([
+      ["hotel"],
+      ["walk"],
+    ]);
+    expect(selection.places.map((p) => p.query)).toEqual([
+      "Karaköy Rooms, Istanbul",
+      "Galata Tower, Istanbul",
+    ]);
+    expect(JSON.stringify(selection)).not.toContain("Private booking");
+    expect(JSON.stringify(selection)).not.toContain("Baku");
+  });
+
+  it("deduplicates repeated addresses and bounds an explicit lookup to 12 places", () => {
+    const trip = {
+      ...sampleTrip,
+      events: [
+        event({ id: "a" }),
+        event({ id: "b", location: "  Galata   Tower, Istanbul  " }),
+        ...Array.from({ length: 15 }, (_, n) =>
+          event({ id: `extra-${n}`, location: `Public place ${n}` }),
+        ),
+      ],
+    };
+    const result = mapPlacesForDay(trip, "2027-05-10");
+    expect(result.places).toHaveLength(12);
+    expect(result.places[0].eventIds).toEqual(["a", "b"]);
+    expect(result.omitted).toBe(4);
+  });
+
+  it("reads explicit latitude/longitude without guessing coordinates from prose", () => {
+    expect(parseMapCoordinate("41.0256, 28.9744")).toEqual({
+      lat: 41.0256,
+      lon: 28.9744,
+    });
+    expect(parseMapCoordinate("geo:41.0256,28.9744")).toEqual({
+      lat: 41.0256,
+      lon: 28.9744,
+    });
+    for (const value of [
+      "Istanbul",
+      "91,29",
+      "41,181",
+      "NaN,2",
+      "41,29,5",
+      "address 41,29",
+    ])
+      expect(parseMapCoordinate(value)).toBeNull();
+  });
+
+  it("rejects malformed geocoder points and keeps untrusted labels as plain strings", () => {
+    const results = parsePhotonResults({
+      type: "FeatureCollection",
+      features: [
+        feature(28.9, 41.1, "<img onerror=alert(1)>"),
+        feature("28.9", 41.1),
+        feature(28.9, 100),
+        { geometry: { type: "Polygon", coordinates: [28.9, 41.1] } },
+      ],
+    });
+    expect(results).toEqual([
+      {
+        lat: 41.1,
+        lon: 28.9,
+        label: "<img onerror=alert(1)>, Istanbul, Türkiye",
+      },
+    ]);
+    expect(parsePhotonResults(null)).toEqual([]);
+    expect(parsePhotonResults({ features: {} })).toEqual([]);
+  });
+
+  it("does not collapse ambiguous matches to an invented single location", () => {
+    expect(
+      parsePhotonResults({
+        features: [feature(28.9, 41.1), feature(28.8, 41.2)],
+      }),
+    ).toHaveLength(2);
+  });
+});
+
+describe("bounded explicit geocoding", () => {
+  it("serializes lookups, honors spacing, caches queries and sends no extra trip data", async () => {
+    let now = 100;
+    const waits: number[] = [];
+    const fetcher = vi.fn(
+      async (_url: string, _options?: RequestInit) =>
+        new Response(JSON.stringify({ features: [feature(28.9, 41.1)] }), {
+          status: 200,
+        }),
+    );
+    const lookup = createPlaceLookup({
+      fetcher,
+      now: () => now,
+      wait: async (ms) => {
+        waits.push(ms);
+        now += ms;
+      },
+    });
+    await Promise.all([
+      lookup.search("Galata Tower"),
+      lookup.search("Karaköy Rooms"),
+    ]);
+    await lookup.search("  Galata  Tower ");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(waits).toEqual([1100]);
+    const url = new URL(String(fetcher.mock.calls[0]?.[0]));
+    expect(url.origin).toBe("https://photon.komoot.io");
+    expect(url.searchParams.get("q")).toBe("Galata Tower");
+    expect(url.searchParams.get("limit")).toBe("3");
+    expect(url.searchParams.has("lang")).toBe(false);
+  });
+
+  it("never retries throttled requests automatically or caches a failed lookup", async () => {
+    const fetcher = vi.fn(
+      async () => new Response("too many", { status: 429 }),
+    );
+    const lookup = createPlaceLookup({ fetcher });
+    await expect(lookup.search("Galata Tower")).rejects.toThrow(
+      /временно|позже/i,
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(lookup.peek("Galata Tower")).toBeUndefined();
+  });
+
+  it("aborts before sending a request when the screen is already gone", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetcher = vi.fn(async () => new Response("{}"));
+    const lookup = createPlaceLookup({ fetcher });
+    await expect(
+      lookup.search("Galata Tower", controller.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("does not mistake a malformed provider response for an unknown address", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: "unavailable" }), { status: 200 }),
+    );
+    const lookup = createPlaceLookup({ fetcher });
+    await expect(lookup.search("Galata Tower")).rejects.toThrow(
+      /неожиданный ответ/i,
+    );
+    expect(lookup.peek("Galata Tower")).toBeUndefined();
+  });
+
+  it("does not cache a lookup aborted while its response is still pending", async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn(
+      async (_url: string, options?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) =>
+          options?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          ),
+        ),
+    );
+    const lookup = createPlaceLookup({ fetcher });
+    const pending = lookup.search("Galata Tower", controller.signal);
+    await Promise.resolve();
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(lookup.peek("Galata Tower")).toBeUndefined();
+  });
+});

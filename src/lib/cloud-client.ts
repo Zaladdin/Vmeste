@@ -20,6 +20,23 @@ export const CLOUD_CONFIGURED =
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(projectUrl)) &&
   validPublicKey(publicKey);
 export const AUTH_STORAGE_KEY = "vmeste-cloud-auth";
+
+/**
+ * Public auth settings of the Supabase project (which sign-in providers are
+ * switched on). Returns null when unavailable; never throws.
+ */
+export async function fetchAuthSettings(): Promise<unknown> {
+  if (!CLOUD_CONFIGURED) return null;
+  try {
+    const response = await fetch(
+      new URL("auth/v1/settings", projectUrl.replace(/\/?$/, "/")),
+      { headers: { apikey: publicKey }, signal: AbortSignal.timeout(10_000) },
+    );
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
 let client: SupabaseClient | null = null;
 export function getCloudClient(): SupabaseClient | null {
   if (!CLOUD_CONFIGURED) return null;

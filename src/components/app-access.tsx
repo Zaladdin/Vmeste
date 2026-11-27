@@ -10,6 +10,7 @@ import {
 } from "@/lib/app-access";
 import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { AccountStorageProvider } from "./account-storage";
+import { SetNewPassword } from "./set-new-password";
 
 interface WorkspaceAccess {
   userId: string;
@@ -69,6 +70,17 @@ export function AppAccess({ children }: { children: ReactNode }) {
     window.addEventListener("online", recheck);
     return () => window.removeEventListener("online", recheck);
   }, [offline]);
+
+  // A reset link signs the person in: ask for the new password first.
+  if (!account.loading && account.recovery && account.session)
+    return (
+      <main className="app-access">
+        <div className="app-access-card">
+          <span className="app-access-brand">вместе</span>
+          <SetNewPassword onDone={account.finishRecovery} />
+        </div>
+      </main>
+    );
 
   if (!account.loading && access)
     return (

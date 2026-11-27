@@ -1,0 +1,79 @@
+"use client";
+import { useState, type FormEvent } from "react";
+import { getCloudClient } from "@/lib/cloud-client";
+import { MIN_PASSWORD_LENGTH, setNewPassword } from "@/lib/auth-actions";
+
+/** Shown after opening a password reset link, before the trips open. */
+export function SetNewPassword({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const sdk = getCloudClient();
+    if (!sdk || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await setNewPassword(sdk.auth, password, repeat);
+      setPassword("");
+      setRepeat("");
+      onDone();
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Не удалось сохранить пароль.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="cloud-account" aria-label="Новый пароль">
+      <h2>Новый пароль</h2>
+      <p>
+        Придумайте новый пароль для входа. Поездки и документы на этом
+        устройстве сохранятся.
+      </p>
+      <form onSubmit={(event) => void submit(event)}>
+        <label>
+          Новый пароль
+          <input
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="new-password"
+            minLength={MIN_PASSWORD_LENGTH}
+            maxLength={128}
+            required
+            autoFocus
+            disabled={busy}
+          />
+        </label>
+        <label>
+          Повторите пароль
+          <input
+            type="password"
+            value={repeat}
+            onChange={(event) => setRepeat(event.target.value)}
+            autoComplete="new-password"
+            minLength={MIN_PASSWORD_LENGTH}
+            maxLength={128}
+            required
+            disabled={busy}
+          />
+        </label>
+        <button className="button primary" disabled={busy}>
+          {busy ? "Сохраняем…" : "Сохранить пароль"}
+        </button>
+      </form>
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}

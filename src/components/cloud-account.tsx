@@ -1,23 +1,41 @@
 "use client";
 import { useEffect, useId, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { CLOUD_CONFIGURED, getCloudClient } from "@/lib/cloud-client";
+import {
+  CLOUD_CONFIGURED,
+  fetchAuthSettings,
+  getCloudClient,
+} from "@/lib/cloud-client";
+import {
+  authErrorText,
+  googleEnabled,
+  isRecoveryLink,
+  requestPasswordReset,
+  returnUrl,
+  signInWithGoogle,
+} from "@/lib/auth-actions";
 import { CopyValue } from "./copy-value";
 
 export function useCloudAccount() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(CLOUD_CONFIGURED);
   const [error, setError] = useState("");
+  /** Opened from a password reset email: a new password must be set first. */
+  const [recovery, setRecovery] = useState(false);
   useEffect(() => {
+    // Read before the SDK consumes and clears the link.
+    if (isRecoveryLink(location.hash)) setRecovery(true);
     const sdk = getCloudClient();
     if (!sdk) return;
     let active = true,
       version = 0;
     const {
       data: { subscription },
-    } = sdk.auth.onAuthStateChange((_event, current) => {
+    } = sdk.auth.onAuthStateChange((event, current) => {
       version++;
       if (active) {
+        if (event === "PASSWORD_RECOVERY") setRecovery(true);
+        if (event === "SIGNED_OUT") setRecovery(false);
         setSession(current);
         setLoading(false);
         setError("");
@@ -44,7 +62,30 @@ export function useCloudAccount() {
       subscription.unsubscribe();
     };
   }, []);
-  return { session, loading, error, configured: CLOUD_CONFIGURED };
+  return {
+    session,
+    loading,
+    error,
+    configured: CLOUD_CONFIGURED,
+    recovery,
+    finishRecovery: () => setRecovery(false),
+  };
+}
+
+/** Google sign-in is shown only once the Supabase project switched it on. */
+function useGoogleSignIn(enabled: boolean): boolean {
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    void fetchAuthSettings().then((settings) => {
+      if (active) setAvailable(googleEnabled(settings));
+    });
+    return () => {
+      active = false;
+    };
+  }, [enabled]);
+  return available;
 }
 
 export function CloudAccount({
@@ -58,7 +99,10 @@ export function CloudAccount({
   purpose?: "app" | "recognition";
   compact?: boolean;
 }) {
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "reset">("signin");
+  const google = useGoogleSignIn(
+    account.configured && !compact && !account.session,
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -73,6 +117,13 @@ export function CloudAccount({
     setError("");
     setNotice("");
     try {
+      if (mode === "reset") {
+        await requestPasswordReset(sdk.auth, email);
+        setNotice(
+          "Если аккаунт с этим адресом есть, мы отправили письмо со ссылкой для нового пароля. Откройте её на этом устройстве.",
+        );
+        return;
+      }
       const response =
         mode === "signin"
           ? await sdk.auth.signInWithPassword({ email: email.trim(), password })
@@ -80,28 +131,10 @@ export function CloudAccount({
               email: email.trim(),
               password,
               options: {
-                emailRedirectTo: new URL(location.pathname, location.origin)
-                  .href,
+                emailRedirectTo: returnUrl(),
               },
             });
-      if (response.error) {
-        const code = response.error.code;
-        throw new Error(
-          code === "email_not_confirmed"
-            ? "Подтвердите адрес по письму, затем войдите."
-            : code === "invalid_credentials"
-              ? "Проверьте адрес и пароль."
-              : code === "weak_password"
-                ? "Используйте более длинный пароль."
-                : code === "over_email_send_rate_limit"
-                  ? "Сервис регистрации исчерпал лимит писем подтверждения. Повторные нажатия не помогут: сообщите организатору или попробуйте позже."
-                  : code === "email_address_not_authorized"
-                    ? "Отправка подтверждения на этот адрес пока недоступна. Сообщите организатору, чтобы он подключил отправку почты."
-                    : code === "over_request_rate_limit"
-                      ? "Слишком много попыток входа или регистрации. Подождите немного и попробуйте снова."
-                      : "Не удалось выполнить вход. Проверьте данные и настройки подключения.",
-        );
-      }
+      if (response.error) throw new Error(authErrorText(response.error.code));
       setPassword("");
       if (mode === "signup" && !response.data.session)
         setNotice(
@@ -116,6 +149,25 @@ export function CloudAccount({
     } finally {
       setBusy(false);
     }
+  }
+  async function startGoogle() {
+    const sdk = getCloudClient();
+    if (!sdk || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await signInWithGoogle(sdk.auth);
+    } catch (failure) {
+      setError(
+        failure instanceof Error ? failure.message : "Не удалось войти.",
+      );
+      setBusy(false);
+    }
+  }
+  function switchMode(next: typeof mode) {
+    setMode(next);
+    setError("");
+    setNotice("");
   }
   async function signOut() {
     const sdk = getCloudClient();
@@ -201,56 +253,99 @@ export function CloudAccount({
           </button>
         </div>
       ) : (
-        <form onSubmit={(event) => void submit(event)} aria-describedby={help}>
-          <label>
-            Электронная почта
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="email"
-              required
-              maxLength={254}
-              disabled={disabled || busy}
-            />
-          </label>
-          <label>
-            Пароль
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={
-                mode === "signup" ? "new-password" : "current-password"
-              }
-              required
-              minLength={mode === "signup" ? 8 : 1}
-              maxLength={128}
-              disabled={disabled || busy}
-            />
-          </label>
-          <button className="button primary" disabled={disabled || busy}>
-            {busy
-              ? "Подождите…"
-              : mode === "signin"
-                ? "Войти"
-                : "Создать аккаунт"}
-          </button>
-          <button
-            className="text-button"
-            type="button"
-            disabled={disabled || busy}
-            onClick={() => {
-              setMode(mode === "signin" ? "signup" : "signin");
-              setError("");
-              setNotice("");
-            }}
+        <>
+          {google && mode !== "reset" ? (
+            <div className="auth-google">
+              <button
+                type="button"
+                className="button secondary"
+                disabled={disabled || busy}
+                onClick={() => void startGoogle()}
+              >
+                <span className="auth-google-mark" aria-hidden="true">
+                  G
+                </span>
+                Войти через Google
+              </button>
+              <p className="auth-divider">
+                <span>или по почте</span>
+              </p>
+            </div>
+          ) : null}
+          <form
+            onSubmit={(event) => void submit(event)}
+            aria-describedby={help}
           >
-            {mode === "signin"
-              ? "Нет аккаунта? Зарегистрироваться"
-              : "Уже есть аккаунт? Войти"}
-          </button>
-        </form>
+            {mode === "reset" ? (
+              <p className="auth-reset-hint">
+                Укажите адрес аккаунта — пришлём ссылку, по которой можно задать
+                новый пароль.
+              </p>
+            ) : null}
+            <label>
+              Электронная почта
+              <input
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                autoComplete="email"
+                required
+                maxLength={254}
+                disabled={disabled || busy}
+              />
+            </label>
+            {mode !== "reset" ? (
+              <label>
+                Пароль
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete={
+                    mode === "signup" ? "new-password" : "current-password"
+                  }
+                  required
+                  minLength={mode === "signup" ? 8 : 1}
+                  maxLength={128}
+                  disabled={disabled || busy}
+                />
+              </label>
+            ) : null}
+            {mode === "signin" ? (
+              <button
+                className="text-button auth-forgot"
+                type="button"
+                disabled={disabled || busy}
+                onClick={() => switchMode("reset")}
+              >
+                Забыли пароль?
+              </button>
+            ) : null}
+            <button className="button primary" disabled={disabled || busy}>
+              {busy
+                ? "Подождите…"
+                : mode === "signin"
+                  ? "Войти"
+                  : mode === "signup"
+                    ? "Создать аккаунт"
+                    : "Отправить ссылку"}
+            </button>
+            <button
+              className="text-button"
+              type="button"
+              disabled={disabled || busy}
+              onClick={() =>
+                switchMode(mode === "signin" ? "signup" : "signin")
+              }
+            >
+              {mode === "signin"
+                ? "Нет аккаунта? Зарегистрироваться"
+                : mode === "signup"
+                  ? "Уже есть аккаунт? Войти"
+                  : "Вспомнили пароль? Войти"}
+            </button>
+          </form>
+        </>
       )}
       {notice ? <p role="status">{notice}</p> : null}
       {error || account.error ? (

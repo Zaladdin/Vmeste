@@ -1012,3 +1012,54 @@ select:focus-visible {
   background: var(--warning-soft);
   color: var(--warning-ink);
 }
+
+/* Sign-in: Google, divider, forgot password */
+.auth-google {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.auth-google .button {
+  min-height: 46px;
+  justify-content: center;
+  gap: 10px;
+}
+.auth-google-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  font-weight: 800;
+  font-size: var(--text-xs);
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.auth-forgot {
+  justify-self: start;
+  margin-top: -6px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.auth-reset-hint {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}

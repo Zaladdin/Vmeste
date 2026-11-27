@@ -14,6 +14,7 @@ import {
   CircleHelp,
   MapPin,
   Settings,
+  CalendarPlus,
 } from "lucide-react";
 import {
   daysOfTrip,
@@ -44,6 +45,7 @@ import { TodayCard } from "./today-card";
 import { MineFilter } from "./mine-filter";
 import { onlyMyEvents, selfMember, type SelfChoice } from "@/lib/my-events";
 import { openDocument } from "@/lib/open-document";
+import { tripCalendar } from "@/lib/ics";
 import type { TripRoom } from "@/lib/room-client";
 import { AtlasMap } from "./atlas-map";
 import {
@@ -362,6 +364,27 @@ function TravelWorkspace() {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setToast("План экспортирован. Прикреплённые файлы в экспорт не входят.");
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  /** Calendar file for the events on screen (respects "only mine"). */
+  function downloadCalendar() {
+    const plan = viewTrip ?? trip;
+    if (!plan) return;
+    try {
+      if (!plan.events.length) throw new Error("В плане пока нет событий.");
+      const url = URL.createObjectURL(
+        new Blob([tripCalendar(plan)], { type: "text/calendar;charset=utf-8" }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `vmeste-${plan.startDate}.ics`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setToast(
+        `Файл календаря готов: ${plan.events.length} событий с напоминаниями. Откройте его, чтобы добавить в календарь.`,
+      );
     } catch (e) {
       setError(errorText(e));
     }
@@ -850,6 +873,17 @@ function TravelWorkspace() {
                 >
                   <Download size={20} />
                   Экспорт плана без файлов
+                </button>
+                <button
+                  onClick={() => {
+                    setEditor(null);
+                    downloadCalendar();
+                  }}
+                >
+                  <CalendarPlus size={20} />
+                  {onlyMine
+                    ? "Мои события в календарь"
+                    : "Добавить в календарь"}
                 </button>
                 <button
                   disabled={busy}

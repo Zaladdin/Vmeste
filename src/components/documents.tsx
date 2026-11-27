@@ -22,6 +22,7 @@ import { useAccountStorage } from "./account-storage";
 import { fileFingerprint, recognizeFile } from "@/lib/recognition-client";
 import { type BookingDraft, type ImportOptions } from "@/lib/recognition";
 import { RecognitionReview } from "./recognition-review";
+import { openDocument } from "@/lib/open-document";
 import { RecognitionBudget, useRecognitionBudget } from "./recognition-budget";
 import { STATIC_HOSTING } from "@/lib/deployment";
 import { CloudAccount, useCloudAccount } from "./cloud-account";
@@ -393,25 +394,9 @@ export function Documents({
   }
   async function open(id: string, mode: "view" | "download") {
     setError("");
-    // Open the tab synchronously so the click still counts as a user gesture.
-    const viewer = mode === "view" ? window.open("", "_blank") : null;
     try {
-      const doc = await getDocument(id);
-      if (!doc) throw new Error("Документ не найден на этом устройстве");
-      const url = URL.createObjectURL(doc.blob);
-      if (viewer) {
-        // Not revoked: the viewer tab may reload or save the file later; the
-        // address is released when this page closes.
-        viewer.location.href = url;
-        return;
-      }
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = doc.name;
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await openDocument(() => getDocument(id), mode);
     } catch (e) {
-      viewer?.close();
       setError(message(e));
     }
   }

@@ -40,6 +40,8 @@ import { AppAccess } from "./app-access";
 import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
 import { ThemeSwitch } from "./theme-switch";
+import { TodayCard } from "./today-card";
+import { openDocument } from "@/lib/open-document";
 import type { TripRoom } from "@/lib/room-client";
 import { AtlasMap } from "./atlas-map";
 import {
@@ -533,6 +535,17 @@ function TravelWorkspace() {
                 >
                   <span />
                 </button>
+                <TodayCard
+                  trip={trip}
+                  documents={documents}
+                  onEvent={(item) => setEditor({ type: "event", item })}
+                  onOpenDocument={(documentId) =>
+                    void openDocument(
+                      () => storage.getDocument(documentId),
+                      "view",
+                    ).catch((e) => setError(errorText(e)))
+                  }
+                />
                 <div className="atlas-sheet-heading">
                   <h1>
                     {selectedDate === today

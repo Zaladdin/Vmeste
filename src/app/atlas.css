@@ -747,3 +747,119 @@ select:focus-visible {
   color: var(--ink);
   box-shadow: 0 1px 4px #0000001a;
 }
+
+/* "Today" card at the top of the plan */
+.today-card {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+.today-card.is-now {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.today-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.today-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted-soft);
+}
+.today-card.is-now .today-eyebrow {
+  color: var(--accent-strong);
+}
+.today-card.is-now .today-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.today-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.today-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.today-text {
+  min-width: 0;
+}
+.today-title {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  line-height: 1.25;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.today-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.today-when strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+.today-card.is-now .today-when strong {
+  color: var(--accent-strong);
+}
+.today-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.today-actions:empty {
+  display: none;
+}
+.today-actions .button {
+  min-height: 44px;
+}
+.today-stay {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+.today-stay:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.today-stay svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}

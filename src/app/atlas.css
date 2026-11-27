@@ -352,7 +352,7 @@ select:focus-visible {
   gap: 5px;
   padding: 7px;
   border-radius: 28px;
-  background: #fffffff0;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
   box-shadow: 0 2px 14px #19171412;
 }
 .atlas-avatar-list > span {
@@ -374,7 +374,7 @@ select:focus-visible {
   padding: 10px 12px;
   border-radius: 25px;
   color: var(--ink);
-  background: #fffffff0;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
   box-shadow: 0 2px 14px #19171412;
   font-size: var(--text-xs);
   font-weight: 600;
@@ -706,4 +706,44 @@ select:focus-visible {
     transition-duration: 0s !important;
     animation-duration: 0s !important;
   }
+}
+
+.theme-switch {
+  margin: 18px 0;
+  padding: 0;
+  border: 0;
+}
+.theme-switch legend {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.theme-switch > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.theme-switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  line-height: 1.2;
+  text-align: center;
+}
+.theme-switch button.active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 4px #0000001a;
 }

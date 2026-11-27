@@ -14,7 +14,7 @@
   background: var(--line);
 }
 .atlas-map .leaflet-tile-pane {
-  filter: saturate(0.45) brightness(1.03) contrast(0.92);
+  filter: var(--map-tile-filter);
 }
 .atlas-map .leaflet-top {
   top: var(--atlas-map-tools-top, 100px);
@@ -146,7 +146,7 @@
   max-width: calc(100% - 14px);
   padding: 3px 6px;
   color: var(--ink);
-  background: #fffffff0;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
   border-radius: 4px;
   font-size: var(--text-xs);
   line-height: 1.4;
@@ -338,4 +338,19 @@
 .atlas-map-popup button:hover,
 .atlas-map-popup button:focus-visible {
   background: var(--surface-2);
+}
+
+/* Leaflet's own popups and tooltips follow the theme. */
+.atlas-map .leaflet-popup-content-wrapper,
+.atlas-map .leaflet-popup-tip,
+.atlas-map .leaflet-tooltip {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.atlas-map .leaflet-tooltip-top::before {
+  border-top-color: var(--surface);
+}
+.atlas-map .leaflet-popup-close-button {
+  color: var(--muted);
 }

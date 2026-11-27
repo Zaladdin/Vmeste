@@ -175,7 +175,7 @@
 .booking-symbol.hotel-tone,
 .travel-empty-icon.hotel-tone {
   color: var(--ink);
-  background: #f4e8df;
+  background: var(--warning-soft-strong);
 }
 .booking-title {
   display: block;

@@ -28,6 +28,15 @@
   --accent-line: #f1d7ca;
   --danger: #a43a32;
 
+  /* Warnings (amber) */
+  --warning-soft: #fff8ed;
+  --warning-soft-strong: #f3e7dc;
+  --warning-line: #eddfc8;
+  --warning-ink: #855b2c;
+
+  /* Map tiles are toned down to sit behind the plan */
+  --map-tile-filter: saturate(0.45) brightness(1.03) contrast(0.92);
+
   /* Type */
   --font-sans:
     system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
@@ -40,8 +49,68 @@
   /* Shape */
   --radius: 8px;
 
+  color-scheme: light;
   font-family: var(--font-sans);
   color: var(--ink);
   background: var(--bg);
   font-synthesis: none;
+}
+
+/*
+ * Dark theme: follows the device unless the person picked a theme in the
+ * account menu (data-theme on <html>). Controls invert to light-on-dark.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #1d1c1a;
+    --bg: #131211;
+    --surface-2: #2a2826;
+    --line: #34312e;
+    --line-strong: #46423e;
+    --ink: #f3f1ee;
+    --ink-hover: #d9d5d0;
+    --ink-soft: #cdc8c2;
+    --muted: #a8a29b;
+    --muted-soft: #6f6a64;
+    --on-ink: #131211;
+    --accent: #ff6a33;
+    --accent-strong: #ff8a5c;
+    --accent-ink: #ffb398;
+    --accent-soft: #3a2218;
+    --accent-line: #5c3222;
+    --danger: #ff8b80;
+    --warning-soft: #2e2418;
+    --warning-soft-strong: #3a2d1e;
+    --warning-line: #54412a;
+    --warning-ink: #e8c08f;
+    --map-tile-filter: invert(1) hue-rotate(180deg) saturate(0.35)
+      brightness(0.85) contrast(0.9);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --surface: #1d1c1a;
+  --bg: #131211;
+  --surface-2: #2a2826;
+  --line: #34312e;
+  --line-strong: #46423e;
+  --ink: #f3f1ee;
+  --ink-hover: #d9d5d0;
+  --ink-soft: #cdc8c2;
+  --muted: #a8a29b;
+  --muted-soft: #6f6a64;
+  --on-ink: #131211;
+  --accent: #ff6a33;
+  --accent-strong: #ff8a5c;
+  --accent-ink: #ffb398;
+  --accent-soft: #3a2218;
+  --accent-line: #5c3222;
+  --danger: #ff8b80;
+  --warning-soft: #2e2418;
+  --warning-soft-strong: #3a2d1e;
+  --warning-line: #54412a;
+  --warning-ink: #e8c08f;
+  --map-tile-filter: invert(1) hue-rotate(180deg) saturate(0.35)
+    brightness(0.85) contrast(0.9);
+  color-scheme: dark;
 }

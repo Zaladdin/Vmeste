@@ -1164,7 +1164,7 @@ p {
   color: var(--ink-soft);
 }
 .avatar-1 {
-  background: #f2e6d9;
+  background: var(--warning-soft-strong);
   color: var(--muted);
 }
 .avatar-2 {
@@ -1861,7 +1861,7 @@ p {
 }
 .document-info .recognition-failed,
 .document-info .recognition-needs_review {
-  color: #936231;
+  color: var(--warning-ink);
 }
 .document-info .recognition-empty {
   color: var(--muted);
@@ -1878,9 +1878,9 @@ p {
 }
 .recognition-warning {
   padding: 12px 14px;
-  background: #fff8ed;
-  color: #855b2c;
-  border: 1px solid #eddfc8;
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+  border: 1px solid var(--warning-line);
   border-radius: 7px;
   font-size: var(--text-xs);
   line-height: 1.7;

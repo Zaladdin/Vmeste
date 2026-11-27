@@ -39,6 +39,7 @@ import { createBackup, restoreBackup } from "@/lib/backup";
 import { AppAccess } from "./app-access";
 import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
+import { ThemeSwitch } from "./theme-switch";
 import type { TripRoom } from "@/lib/room-client";
 import { AtlasMap } from "./atlas-map";
 import {
@@ -718,6 +719,7 @@ function TravelWorkspace() {
       {editor?.type === "account" ? (
         <Dialog title="Ваш аккаунт" onClose={() => setEditor(null)}>
           <CloudAccount account={account} disabled={busy} compact />
+          <ThemeSwitch />
           <div className="atlas-menu-list">
             <button onClick={openRooms}>
               <Users size={20} />

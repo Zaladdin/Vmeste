@@ -112,6 +112,8 @@ export function AtlasMap({
   locateRef.current = located;
   const onSelectRef = useRef(onSelectEvent);
   onSelectRef.current = onSelectEvent;
+  const eventsRef = useRef(trip.events);
+  eventsRef.current = trip.events;
 
   useEffect(() => {
     let stopped = false;
@@ -280,7 +282,27 @@ export function AtlasMap({
       const tooltip = document.createElement("span");
       tooltip.textContent = place.query;
       marker.bindTooltip(tooltip, { direction: "top" });
-      marker.on("click", () => onSelectRef.current?.(place.eventIds[0]));
+      if (place.eventIds.length > 1) {
+        // Several events share this address: let the user pick one.
+        const list = document.createElement("div");
+        list.className = "atlas-map-popup";
+        const heading = document.createElement("strong");
+        heading.textContent = `Событий по адресу: ${place.eventIds.length}`;
+        list.append(heading);
+        for (const id of place.eventIds) {
+          const item = eventsRef.current.find((event) => event.id === id);
+          if (!item) continue;
+          const choice = document.createElement("button");
+          choice.type = "button";
+          choice.textContent = `${item.time} · ${item.title}`;
+          choice.addEventListener("click", () => {
+            marker.closePopup();
+            onSelectRef.current?.(id);
+          });
+          list.append(choice);
+        }
+        marker.bindPopup(list, { closeButton: true, maxWidth: 260 });
+      } else marker.on("click", () => onSelectRef.current?.(place.eventIds[0]));
     }
     if (latlngs.length > 1)
       current.map.fitBounds(latlngs, {

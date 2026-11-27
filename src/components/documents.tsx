@@ -49,6 +49,7 @@ export function Documents({
   operation,
   queueBusy,
   queueError,
+  loading = false,
 }: {
   trip: Trip;
   documents: StoredDocument[];
@@ -61,6 +62,8 @@ export function Documents({
   operation: RefObject<boolean>;
   queueBusy: boolean;
   queueError: string;
+  /** The list is still being read from this device. */
+  loading?: boolean;
 }) {
   const {
     getDocument,
@@ -701,9 +704,11 @@ export function Documents({
             </article>
           ))
         ) : (
-          <p className="empty-note">
+          <p className="empty-note" role={loading ? "status" : undefined}>
             <Paperclip size={16} />
-            Документов пока нет. Добавьте первый файл выше.
+            {loading
+              ? "Загружаем документы…"
+              : "Документов пока нет. Добавьте первый файл выше."}
           </p>
         )}
       </div>

@@ -1,4 +1,5 @@
 "use client";
+import { useEffect } from "react";
 import {
   BedDouble,
   Plane,
@@ -18,10 +19,48 @@ import {
   formatDate,
   mapLink,
   linkedEventIds,
+  instantOf,
   type Trip,
   type TripEvent,
   type StoredDocument,
 } from "@/lib/model";
+const EVENT_MENU = "details.atlas-event-menu";
+
+/** One event menu at a time; a tap elsewhere or Escape closes it. */
+function useEventMenus() {
+  useEffect(() => {
+    const closeAll = (except?: Element | null) => {
+      for (const menu of document.querySelectorAll<HTMLDetailsElement>(
+        `${EVENT_MENU}[open]`,
+      ))
+        if (menu !== except) menu.open = false;
+    };
+    const pointer = (event: PointerEvent) =>
+      closeAll((event.target as Element | null)?.closest(EVENT_MENU));
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const open = document.querySelector<HTMLDetailsElement>(
+        `${EVENT_MENU}[open]`,
+      );
+      if (!open) return;
+      closeAll();
+      open.querySelector("summary")?.focus();
+    };
+    const toggle = (event: Event) => {
+      const menu = event.target as HTMLDetailsElement;
+      if (menu.matches?.(EVENT_MENU) && menu.open) closeAll(menu);
+    };
+    document.addEventListener("pointerdown", pointer);
+    document.addEventListener("keydown", key);
+    document.addEventListener("toggle", toggle, true);
+    return () => {
+      document.removeEventListener("pointerdown", pointer);
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("toggle", toggle, true);
+    };
+  }, []);
+}
+
 export const kindIcons = {
   flight: Plane,
   stay: BedDouble,
@@ -45,6 +84,7 @@ export function Timeline({
   onDocuments: (eventId: string) => void;
   compact?: boolean;
 }) {
+  useEventMenus();
   const events = eventsForDay(trip.events, date);
   const overnight = trip.events.filter(
     (e) =>
@@ -149,15 +189,17 @@ export function Timeline({
                             ? "Все документы"
                             : "Прикрепить документ"}
                         </button>
-                        {compact && item.location && item.kind !== "flight" ? (
+                        {compact && item.location ? (
                           <a
                             href={mapLink(item.location)}
                             target="_blank"
                             rel="noreferrer"
                             aria-label={`Открыть адрес: ${item.location}`}
                           >
-                            <MapPin size={17} aria-hidden="true" /> Открыть
-                            адрес
+                            <MapPin size={17} aria-hidden="true" />
+                            {item.kind === "flight"
+                              ? " Открыть аэропорт"
+                              : " Открыть адрес"}
                           </a>
                         ) : null}
                       </div>
@@ -207,17 +249,19 @@ export function Timeline({
                         {documentLabel}
                       </button>
                     ) : null}
-                    {item.location && item.kind !== "flight" ? (
+                    {item.location ? (
                       <a
                         className="location-link atlas-address-action"
                         href={mapLink(item.location)}
                         target="_blank"
                         rel="noreferrer"
-                        aria-label={`Адрес: ${item.location}`}
+                        aria-label={`${item.kind === "flight" ? "Аэропорт" : "Адрес"}: ${item.location}`}
                         title={item.location}
                       >
                         <MapPin size={17} aria-hidden="true" />
-                        <span>Адрес</span>
+                        <span>
+                          {item.kind === "flight" ? "Аэропорт" : "Адрес"}
+                        </span>
                         <ArrowUpRight size={14} aria-hidden="true" />
                       </a>
                     ) : null}
@@ -250,7 +294,13 @@ export function Places({
   onEdit: (item: TripEvent) => void;
   onAdd: () => void;
 }) {
-  const places = trip.events.filter((e) => e.location);
+  const places = trip.events
+    .filter((e) => e.location)
+    .sort(
+      (a, b) =>
+        instantOf(`${a.date}T${a.time}`, a.timeZone) -
+        instantOf(`${b.date}T${b.time}`, b.timeZone),
+    );
   return (
     <section className="places-section">
       <div className="section-heading">

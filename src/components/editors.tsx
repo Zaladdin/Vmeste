@@ -319,6 +319,26 @@ export function EventEditor({
         {trip.members.length ? (
           <fieldset className="member-checks">
             <legend>Кто участвует</legend>
+            {trip.members.length > 1 ? (
+              <button
+                type="button"
+                className="text-button member-check-all"
+                onClick={(event) => {
+                  const boxes = [
+                    ...(event.currentTarget
+                      .closest("fieldset")
+                      ?.querySelectorAll<HTMLInputElement>(
+                        'input[name="members"]',
+                      ) ?? []),
+                  ];
+                  const select = boxes.some((box) => !box.checked);
+                  for (const box of boxes) box.checked = select;
+                  setDirty(true);
+                }}
+              >
+                Все / никто
+              </button>
+            ) : null}
             {trip.members.map((m) => (
               <label key={m.id}>
                 <input

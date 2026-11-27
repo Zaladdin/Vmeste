@@ -268,7 +268,12 @@ export function RoomsHub({
       open={open}
       onToggle={(event) => onToggle(event.currentTarget.open)}
     >
-      <summary>
+      <summary
+        onClick={(event) => {
+          // Controlled open (inside the rooms dialog): collapsing would close it.
+          if (open) event.preventDefault();
+        }}
+      >
         <Users size={19} />
         <span>Комнаты поездок</span>
         <small>{rooms.length || "Пригласить друзей"}</small>

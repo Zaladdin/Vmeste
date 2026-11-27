@@ -97,6 +97,7 @@ function TravelWorkspace() {
   const [date, setDate] = useState("");
   const [editor, setEditor] = useState<Editor>(null);
   const [documents, setDocuments] = useState<StoredDocument[]>([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
   const [docEvent, setDocEvent] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -150,6 +151,7 @@ function TravelWorkspace() {
   useEffect(() => {
     let cancelled = false;
     setDocuments([]);
+    setDocumentsLoading(Boolean(activeId));
     if (activeId)
       listDocuments(activeId)
         .then((items) => {
@@ -157,6 +159,9 @@ function TravelWorkspace() {
         })
         .catch((e) => {
           if (!cancelled) setError(errorText(e));
+        })
+        .finally(() => {
+          if (!cancelled) setDocumentsLoading(false);
         });
     return () => {
       cancelled = true;
@@ -608,6 +613,7 @@ function TravelWorkspace() {
                 onRefresh={refreshDocuments}
                 onImported={recognitionImported}
                 onProcessing={recognitionProcessing}
+                loading={documentsLoading}
                 operation={documentOperation}
                 queueBusy={queue.applying}
                 queueError={queue.queueError}
@@ -678,19 +684,21 @@ function TravelWorkspace() {
         onMore={() => setEditor({ type: "more" })}
         moreOpen={editor?.type === "more"}
       />
-      {toast ? (
-        <div className="toast" role="status">
-          <Check size={18} />
-          <span>{toast}</span>
-          <button
-            className="icon-button"
-            onClick={() => setToast("")}
-            aria-label="Закрыть уведомление"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      ) : null}
+      <div role="status" aria-live="polite">
+        {toast ? (
+          <div className="toast">
+            <Check size={18} aria-hidden="true" />
+            <span>{toast}</span>
+            <button
+              className="icon-button"
+              onClick={() => setToast("")}
+              aria-label="Закрыть уведомление"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        ) : null}
+      </div>
       {roomsOpen && account.session ? (
         <Dialog
           title="Комнаты и приглашения"
@@ -733,7 +741,9 @@ function TravelWorkspace() {
                 <button onClick={() => navigate("documents")}>
                   <FileText size={20} />
                   Документы
-                  <span className="atlas-menu-count">{documents.length}</span>
+                  <span className="atlas-menu-count">
+                    {documentsLoading ? "…" : documents.length}
+                  </span>
                 </button>
                 <button onClick={() => navigate("places")}>
                   <MapPin size={20} />

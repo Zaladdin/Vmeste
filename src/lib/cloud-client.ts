@@ -19,6 +19,7 @@ export const CLOUD_CONFIGURED =
   (projectUrl.startsWith("https://") ||
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(projectUrl)) &&
   validPublicKey(publicKey);
+export const AUTH_STORAGE_KEY = "vmeste-cloud-auth";
 let client: SupabaseClient | null = null;
 export function getCloudClient(): SupabaseClient | null {
   if (!CLOUD_CONFIGURED) return null;
@@ -28,7 +29,7 @@ export function getCloudClient(): SupabaseClient | null {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
-        storageKey: "vmeste-cloud-auth",
+        storageKey: AUTH_STORAGE_KEY,
       },
       global: {
         fetch: (input, init) =>

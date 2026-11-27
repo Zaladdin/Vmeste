@@ -900,3 +900,78 @@ select:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* Expenses */
+.expenses-note {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.expenses-summary {
+  margin: 4px 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.expenses-total {
+  margin: 0 0 10px;
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+.expenses-summary h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.expenses-transfers,
+.expenses-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.expenses-transfers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-md);
+}
+.expenses-transfers strong {
+  margin-left: auto;
+}
+.expenses-list button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+}
+.expenses-list button:hover {
+  background: var(--surface-2);
+}
+.expense-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.expense-main strong {
+  overflow-wrap: anywhere;
+}
+.expense-main small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.expense-amount {
+  margin-left: auto;
+  font-weight: 700;
+  white-space: nowrap;
+}

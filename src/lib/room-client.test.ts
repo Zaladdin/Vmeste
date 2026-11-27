@@ -236,6 +236,24 @@ describe("room plan sharing details", () => {
     const sent = mocks.rpc.mock.calls[0][1].p_trip;
     expect(sent).not.toHaveProperty("revision");
   });
+  it("keeps expenses out of the shared plan", async () => {
+    respond({ room: room(), invite_code: code });
+    await createRoom(owner, {
+      ...sampleTrip,
+      expenses: [
+        {
+          id: "e1",
+          title: "Такси",
+          amount: 100,
+          currency: "EUR",
+          paidBy: sampleTrip.members[0].id,
+          splitAmong: [sampleTrip.members[0].id],
+          date: sampleTrip.startDate,
+        },
+      ],
+    });
+    expect(mocks.rpc.mock.calls[0][1].p_trip).not.toHaveProperty("expenses");
+  });
   it("compares plans independent of key order and the local counter", () => {
     const shared = JSON.parse(JSON.stringify(sampleTrip));
     const reordered = Object.fromEntries(

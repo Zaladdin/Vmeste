@@ -45,6 +45,26 @@ async function fixture() {
 }
 
 describe("explicit duplicate people merge", () => {
+  it("moves a merged duplicate's expenses to the person who stays", async () => {
+    const { storage, trip } = await fixture();
+    await storage.saveTrip({
+      ...trip,
+      expenses: [
+        {
+          id: "taxi",
+          title: "Такси",
+          amount: 900,
+          currency: "TRY",
+          paidBy: "duplicate",
+          splitAmong: ["keep", "duplicate", "other"],
+          date: trip.startDate,
+        },
+      ],
+    });
+    const merged = await storage.mergePeople(trip.id, "keep", ["duplicate"]);
+    expect(merged.expenses?.[0].paidBy).toBe("keep");
+    expect(merged.expenses?.[0].splitAmong).toEqual(["keep", "other"]);
+  });
   it("reuses a confirmed self alias for a later reversed recognition result", async () => {
     const { storage, trip, document } = await fixture();
     const self = { ...trip, members: [{ id: "self", name: "Я" }], events: [] };

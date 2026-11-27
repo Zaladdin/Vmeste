@@ -322,6 +322,22 @@ export function createAccountStorage(userId: string) {
             ),
           ],
         })),
+        // Costs of a merged duplicate move to the person who stays.
+        ...(trip.expenses
+          ? {
+              expenses: trip.expenses.map((expense) => ({
+                ...expense,
+                paidBy: removed.has(expense.paidBy) ? keepId : expense.paidBy,
+                splitAmong: [
+                  ...new Set(
+                    expense.splitAmong.map((id) =>
+                      removed.has(id) ? keepId : id,
+                    ),
+                  ),
+                ],
+              })),
+            }
+          : {}),
       });
       const updated = nextRevision(merged, stored);
       const documents = tx.objectStore("documents");

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Temporal } from "@js-temporal/polyfill";
 import type { RecognitionResult } from "./recognition";
+import { expenseSchema } from "./expenses";
 
 export const eventKinds = {
   flight: "Перелёт",
@@ -61,6 +62,8 @@ const tripSchema = z
       .array(z.object({ id, name: z.string().trim().min(1).max(60) }).strict())
       .max(50),
     events: z.array(eventSchema).max(1000),
+    /** Shared costs; kept on this device and in backups, not in rooms. */
+    expenses: z.array(expenseSchema).max(2000).optional(),
     /** Bumped on every stored write; detects saves from an outdated copy. */
     revision: z.number().int().min(0).optional(),
   })
@@ -81,6 +84,21 @@ const tripSchema = z
       fail("Повторяющиеся участники");
     if (new Set(trip.events.map((e) => e.id)).size !== trip.events.length)
       fail("Повторяющиеся события");
+    const memberIds = new Set(trip.members.map((member) => member.id));
+    const expenses = trip.expenses ?? [];
+    if (new Set(expenses.map((e) => e.id)).size !== expenses.length)
+      fail("Повторяющиеся расходы");
+    for (const expense of expenses) {
+      if (!memberIds.has(expense.paidBy))
+        fail(
+          `Плательщик расхода «${expense.title}» не найден среди участников`,
+        );
+      if (
+        new Set(expense.splitAmong).size !== expense.splitAmong.length ||
+        expense.splitAmong.some((id) => !memberIds.has(id))
+      )
+        fail(`Проверьте, на кого делится расход «${expense.title}»`);
+    }
     for (const event of trip.events) {
       if (event.date < trip.startDate || event.date > trip.endDate)
         fail(
@@ -249,6 +267,16 @@ export function importTrip(raw: string): Trip {
   return {
     ...plan,
     id: crypto.randomUUID(),
+    ...(trip.expenses
+      ? {
+          expenses: trip.expenses.map((expense) => ({
+            ...expense,
+            id: crypto.randomUUID(),
+            paidBy: memberIds.get(expense.paidBy)!,
+            splitAmong: expense.splitAmong.map((id) => memberIds.get(id)!),
+          })),
+        }
+      : {}),
     members: trip.members.map((m) => ({ ...m, id: memberIds.get(m.id)! })),
     events: trip.events.map((e) => ({
       ...e,

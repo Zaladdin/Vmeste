@@ -439,6 +439,20 @@ export function MembersEditor({
       setError("Укажите имя каждого участника или уберите пустую строку.");
       return;
     }
+    const kept = new Set(members.map((m) => m.id));
+    const withCosts = trip.members.find(
+      (m) =>
+        !kept.has(m.id) &&
+        trip.expenses?.some(
+          (e) => e.paidBy === m.id || e.splitAmong.includes(m.id),
+        ),
+    );
+    if (withCosts) {
+      setError(
+        `${withCosts.name} есть в расходах поездки. Сначала измените или удалите эти расходы.`,
+      );
+      return;
+    }
     setBusy(true);
     setError("");
     try {

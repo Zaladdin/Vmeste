@@ -108,7 +108,12 @@ function checkedTrip(
   try {
     // The local save counter is not part of the shared plan (the server
     // accepts only plan fields).
-    const { revision: _localRevision, ...trip } = parseTrip(raw);
+    // Expenses stay private to this device for now.
+    const {
+      revision: _localRevision,
+      expenses: _expenses,
+      ...trip
+    } = parseTrip(raw);
     if (new TextEncoder().encode(JSON.stringify(trip)).byteLength > 1_048_576)
       fail(code);
     return trip;
@@ -371,7 +376,7 @@ function canonical(value: unknown): unknown {
 
 /** Whether the local trip already matches the published room plan. */
 export function samePlan(local: Trip, shared: Trip): boolean {
-  const { revision: _a, ...left } = local;
-  const { revision: _b, ...right } = shared;
+  const { revision: _a, expenses: _c, ...left } = local;
+  const { revision: _b, expenses: _d, ...right } = shared;
   return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 }

@@ -15,6 +15,7 @@ import {
   MapPin,
   Settings,
   CalendarPlus,
+  Wallet,
 } from "lucide-react";
 import {
   daysOfTrip,
@@ -43,6 +44,7 @@ import { RoomsHub } from "./rooms";
 import { ThemeSwitch } from "./theme-switch";
 import { TodayCard } from "./today-card";
 import { MineFilter } from "./mine-filter";
+import { Expenses } from "./expenses";
 import { onlyMyEvents, selfMember, type SelfChoice } from "@/lib/my-events";
 import { openDocument } from "@/lib/open-document";
 import { tripCalendar } from "@/lib/ics";
@@ -463,7 +465,13 @@ function TravelWorkspace() {
     const existing = trips.find((item) => item.id === copyId);
     const { revision: _shared, ...plan } = room.trip;
     const copy: Trip = existing
-      ? { ...plan, id: existing.id, revision: existing.revision }
+      ? {
+          ...plan,
+          id: existing.id,
+          revision: existing.revision,
+          // Room plans carry no expenses: keep the ones noted in this copy.
+          ...(existing.expenses ? { expenses: existing.expenses } : {}),
+        }
       : { ...plan, id: crypto.randomUUID() };
     const saved = await commit(copy);
     await setRoomCopy(room.id, saved.id);
@@ -720,6 +728,15 @@ function TravelWorkspace() {
                   setTab("plan");
                 }}
               />
+            ) : tab === "expenses" ? (
+              <Expenses
+                trip={trip}
+                me={me}
+                onSave={async (expenses) => {
+                  await commit({ ...trip, expenses });
+                }}
+                onEditMembers={() => setEditor({ type: "members" })}
+              />
             ) : (
               <Places
                 trip={trip}
@@ -844,6 +861,15 @@ function TravelWorkspace() {
                 <button onClick={() => navigate("places")}>
                   <MapPin size={20} />
                   Места и адреса
+                </button>
+                <button onClick={() => navigate("expenses")}>
+                  <Wallet size={20} />
+                  Расходы
+                  {trip.expenses?.length ? (
+                    <span className="atlas-menu-count">
+                      {trip.expenses.length}
+                    </span>
+                  ) : null}
                 </button>
                 <button onClick={() => setEditor({ type: "event" })}>
                   <Plus size={20} />

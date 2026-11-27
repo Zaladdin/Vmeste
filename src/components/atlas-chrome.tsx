@@ -11,7 +11,7 @@ import {
 import { formatDate, type Trip } from "@/lib/model";
 
 export type AtlasTab =
-  "plan" | "tickets" | "stays" | "people" | "documents" | "places";
+  "plan" | "tickets" | "stays" | "people" | "documents" | "places" | "expenses";
 
 export function initials(name: string): string {
   return name

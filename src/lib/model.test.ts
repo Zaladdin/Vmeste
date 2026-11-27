@@ -201,3 +201,42 @@ describe("trip order and current trip", () => {
     ).toThrow(/вне дат поездки/);
   });
 });
+
+describe("trip expenses", () => {
+  const members = [
+    { id: "me", name: "Вы" },
+    { id: "anna", name: "Анна" },
+  ];
+  const expense = {
+    id: "e1",
+    title: "Такси",
+    amount: 1500,
+    currency: "TRY",
+    paidBy: "me",
+    splitAmong: ["me", "anna"],
+    date: "2027-05-10",
+  };
+  const withCosts = { ...sampleTrip, members, events: [], expenses: [expense] };
+
+  it("accepts expenses between participants", () => {
+    expect(parseTrip(withCosts).expenses).toHaveLength(1);
+  });
+  it("rejects a payer or share for someone who is not in the trip", () => {
+    expect(() =>
+      parseTrip({ ...withCosts, expenses: [{ ...expense, paidBy: "ghost" }] }),
+    ).toThrow(/Плательщик/);
+    expect(() =>
+      parseTrip({
+        ...withCosts,
+        expenses: [{ ...expense, splitAmong: ["me", "me"] }],
+      }),
+    ).toThrow(/делится/);
+  });
+  it("keeps expenses on import with the new participant IDs", () => {
+    const copy = importTrip(exportTrip(withCosts));
+    const [anna] = copy.members.filter((m) => m.name === "Анна");
+    expect(copy.expenses?.[0].splitAmong).toContain(anna.id);
+    expect(copy.expenses?.[0].id).not.toBe("e1");
+    expect(() => parseTrip(copy)).not.toThrow();
+  });
+});

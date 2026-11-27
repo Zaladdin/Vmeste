@@ -20,6 +20,7 @@ export function PlanPanel({
   isToday,
   expanded,
   filter,
+  notice,
   onToggleExpanded,
   onDate,
   onNavigate,
@@ -36,6 +37,8 @@ export function PlanPanel({
   isToday: boolean;
   expanded: boolean;
   filter: ReactNode;
+  /** Shown above the Today card, e.g. the backup reminder. */
+  notice?: ReactNode;
   onToggleExpanded: () => void;
   onDate: (date: string) => void;
   onNavigate: (tab: AtlasTab) => void;
@@ -54,6 +57,7 @@ export function PlanPanel({
       >
         <span />
       </button>
+      {notice}
       <TodayCard
         trip={trip}
         documents={documents}

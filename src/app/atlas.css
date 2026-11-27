@@ -975,3 +975,40 @@ select:focus-visible {
   font-weight: 700;
   white-space: nowrap;
 }
+
+/* Backup reminder */
+.backup-reminder {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--warning-line);
+  border-radius: 16px;
+  background: var(--warning-soft);
+  color: var(--ink);
+}
+.backup-reminder > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--warning-ink);
+}
+.backup-reminder p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.backup-reminder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 10px;
+}
+.backup-reminder-actions .button {
+  min-height: 40px;
+}
+.atlas-menu-list .needs-attention .atlas-menu-count {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+}

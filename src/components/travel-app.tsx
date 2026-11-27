@@ -27,6 +27,8 @@ import { RoomsHub } from "./rooms";
 import { MineFilter } from "./mine-filter";
 import { Expenses } from "./expenses";
 import { PlanPanel } from "./plan-panel";
+import { BackupReminder } from "./backup-reminder";
+import { useBackupReminder } from "./use-backup-reminder";
 import {
   AboutDialog,
   AccountMenu,
@@ -119,6 +121,13 @@ function TravelWorkspace() {
   }
   const trip = trips.find((t) => t.id === activeId);
   const self = useSelfChoice(trip, storage);
+  const reminder = useBackupReminder(
+    trip,
+    documents.length,
+    localToday(),
+    storage,
+  );
+  const backup = reminder.state;
   const shown = self.viewTrip ?? trip;
   const mineFilter = trip ? (
     <MineFilter
@@ -317,6 +326,7 @@ function TravelWorkspace() {
         `vmeste-backup-${trip.startDate}.json`,
       );
       setToast("Резервная копия с оригиналами документов сохранена.");
+      reminder.recordBackup(trip.revision ?? 0);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -518,6 +528,16 @@ function TravelWorkspace() {
                 isToday={selectedDate === today}
                 expanded={panelExpanded}
                 filter={mineFilter}
+                notice={
+                  backup && !documentsLoading ? (
+                    <BackupReminder
+                      state={backup}
+                      busy={busy}
+                      onBackup={() => void downloadBackup()}
+                      onLater={reminder.snooze}
+                    />
+                  ) : null
+                }
                 onToggleExpanded={() => setPanelExpanded((current) => !current)}
                 onDate={setDate}
                 onNavigate={navigate}
@@ -668,6 +688,10 @@ function TravelWorkspace() {
           onlyMine={self.onlyMine}
           busy={busy}
           offlineReady={offlineReady}
+          backupText={backup?.text || undefined}
+          backupNeeded={Boolean(
+            backup && backup.level !== "fresh" && backup.level !== "empty",
+          )}
           onClose={() => setEditor(null)}
           onNavigate={navigate}
           onAddEvent={() => setEditor({ type: "event" })}

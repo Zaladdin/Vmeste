@@ -27,6 +27,8 @@ export function MoreMenu({
   onlyMine,
   busy,
   offlineReady,
+  backupText,
+  backupNeeded,
   onClose,
   onNavigate,
   onAddEvent,
@@ -47,6 +49,9 @@ export function MoreMenu({
   onlyMine: boolean;
   busy: boolean;
   offlineReady: boolean;
+  /** Status of the trip's last full backup, if there is anything to back up. */
+  backupText?: string;
+  backupNeeded?: boolean;
   onClose: () => void;
   onNavigate: (tab: AtlasTab) => void;
   onAddEvent: () => void;
@@ -110,9 +115,16 @@ export function MoreMenu({
               <CalendarPlus size={20} />
               {onlyMine ? "Мои события в календарь" : "Добавить в календарь"}
             </button>
-            <button disabled={busy} onClick={onBackup}>
+            <button
+              disabled={busy}
+              onClick={onBackup}
+              className={backupNeeded ? "needs-attention" : undefined}
+            >
               <Download size={20} />
               Резервная копия с документами
+              {backupNeeded ? (
+                <span className="atlas-menu-count">пора</span>
+              ) : null}
             </button>
           </>
         ) : null}
@@ -138,6 +150,7 @@ export function MoreMenu({
       <p className="atlas-storage-note">
         <Laptop size={16} />
         План и оригиналы документов хранятся в этом браузере.{" "}
+        {backupText ? `${backupText} ` : ""}
         {offlineReady
           ? "Оболочка приложения сохранена. Для проверки входа и карты нужен интернет."
           : "Сохраните резервную копию перед сменой устройства."}

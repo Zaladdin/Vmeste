@@ -211,3 +211,18 @@ describe("who am I per trip", () => {
     expect(await other.getSelfChoice("trip-a")).toEqual({ onlyMine: false });
   });
 });
+
+describe("backup info per trip", () => {
+  it("merges updates and keeps trips apart", async () => {
+    const own = createAccountStorage("66666666-6666-4666-8666-666666666666");
+    expect(await own.getBackupInfo("trip-a")).toEqual({});
+    await own.updateBackupInfo("trip-a", { at: 100, revision: 3 });
+    await own.updateBackupInfo("trip-a", { snoozedUntil: 500 });
+    expect(await own.getBackupInfo("trip-a")).toEqual({
+      at: 100,
+      revision: 3,
+      snoozedUntil: 500,
+    });
+    expect(await own.getBackupInfo("trip-b")).toEqual({});
+  });
+});

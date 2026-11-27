@@ -15,6 +15,7 @@ import {
 } from "./model";
 import { MAX_REMEMBERED_PLACES } from "./atlas-map";
 import { parseSelfChoice, type SelfChoice } from "./my-events";
+import { parseBackupInfo, type BackupInfo } from "./backup-reminder";
 import {
   buildImportPlan,
   recognitionResponseSchema,
@@ -25,6 +26,7 @@ import {
 const REMEMBERED_PLACES_KEY = "remembered-places";
 const ROOM_COPIES_KEY = "room-copies";
 const SELF_CHOICES_KEY = "self-choices";
+const BACKUPS_KEY = "backups";
 
 /** Raised when a save is based on an outdated copy of the trip. */
 export class TripConflictError extends Error {
@@ -445,6 +447,34 @@ export function createAccountStorage(userId: string) {
       SELF_CHOICES_KEY,
     );
     await transaction.done;
+  }
+
+  /** When this trip was last fully backed up on this device. */
+  async function getBackupInfo(tripId: string): Promise<BackupInfo> {
+    const db = await database();
+    const backups = await db.get("settings", BACKUPS_KEY);
+    return parseBackupInfo(
+      typeof backups === "object" && backups !== null
+        ? backups[tripId]
+        : undefined,
+    );
+  }
+
+  async function updateBackupInfo(
+    tripId: string,
+    patch: BackupInfo,
+  ): Promise<BackupInfo> {
+    const db = await database();
+    const transaction = db.transaction("settings", "readwrite");
+    const stored = await transaction.store.get(BACKUPS_KEY);
+    const backups = typeof stored === "object" && stored !== null ? stored : {};
+    const next = parseBackupInfo({
+      ...parseBackupInfo(backups[tripId]),
+      ...patch,
+    });
+    await transaction.store.put({ ...backups, [tripId]: next }, BACKUPS_KEY);
+    await transaction.done;
+    return next;
   }
 
   async function loadTrips(): Promise<Trip[]> {
@@ -985,6 +1015,8 @@ export function createAccountStorage(userId: string) {
     setRoomCopy,
     getSelfChoice,
     setSelfChoice,
+    getBackupInfo,
+    updateBackupInfo,
     confirmDocumentPeople,
     mergePeople,
     loadTrips,

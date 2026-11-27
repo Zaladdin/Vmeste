@@ -1,5 +1,5 @@
 .travel-section {
-  color: #111111;
+  color: var(--ink);
   container-type: inline-size;
   min-width: 0;
   padding: 0 0 10px;
@@ -7,9 +7,9 @@
 .people-discovery {
   padding: 22px;
   margin: 0 0 24px;
-  border: 1px solid #e3e0dc;
+  border: 1px solid var(--line);
   border-radius: 16px;
-  background: #fff;
+  background: var(--surface);
 }
 .people-discovery-heading {
   display: flex;
@@ -18,7 +18,7 @@
   margin-bottom: 15px;
 }
 .people-discovery-heading > svg {
-  color: #111111;
+  color: var(--ink);
   flex-shrink: 0;
   margin-top: 2px;
 }
@@ -26,9 +26,9 @@
   font-size: 18px;
 }
 .people-discovery p {
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.6;
-  color: #585653;
+  color: var(--ink-soft);
 }
 .people-discovery > .text-button {
   margin-top: 18px;
@@ -45,7 +45,7 @@
   align-items: center;
   gap: 18px;
   padding: 16px 0;
-  border-bottom: 1px solid #e3e0dc;
+  border-bottom: 1px solid var(--line);
 }
 .discovered-person-check {
   display: flex;
@@ -57,7 +57,7 @@
 .discovered-person-check input {
   width: 19px;
   height: 19px;
-  accent-color: #111111;
+  accent-color: var(--ink);
   flex-shrink: 0;
   margin-top: 2px;
 }
@@ -67,33 +67,33 @@
 }
 .discovered-person-check strong {
   display: block;
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .discovered-person-check small {
   display: block;
   margin-top: 5px;
-  color: #73716e;
-  font-size: 12px;
+  color: var(--muted);
+  font-size: var(--text-xs);
   line-height: 1.6;
 }
 .discovered-member-select {
   display: grid;
   gap: 5px;
-  font-size: 12px;
-  color: #73716e;
+  font-size: var(--text-xs);
+  color: var(--muted);
   min-width: 0;
 }
 .discovered-member-select select {
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  border: 1px solid #d8d4ce;
+  border: 1px solid var(--line-strong);
   border-radius: 9px;
   padding: 8px;
-  font-size: 14px;
-  color: #111111;
-  background: #fff;
+  font-size: var(--text-md);
+  color: var(--ink);
+  background: var(--surface);
 }
 @media (max-width: 720px) {
   .people-discovery {
@@ -107,7 +107,7 @@
     padding-left: 31px;
   }
   .discovered-member-select select {
-    font-size: 16px;
+    font-size: var(--text-lg);
   }
   .people-discovery > .button {
     width: 100%;
@@ -128,11 +128,11 @@
 .travel-section .button {
   min-height: 44px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .travel-section .button.secondary {
-  color: #111111;
-  border: 1px solid #e3e0dc;
+  color: var(--ink);
+  border: 1px solid var(--line);
   background: transparent;
 }
 .booking-list {
@@ -144,9 +144,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 180px;
   overflow: hidden;
-  border: 1px solid #e3e0dc;
+  border: 1px solid var(--line);
   border-radius: 16px;
-  background: #fff;
+  background: var(--surface);
 }
 .booking-main {
   min-width: 0;
@@ -169,12 +169,12 @@
   width: 54px;
   height: 54px;
   border-radius: 50%;
-  color: #111111;
-  background: #ece9e4;
+  color: var(--ink);
+  background: var(--line);
 }
 .booking-symbol.hotel-tone,
 .travel-empty-icon.hotel-tone {
-  color: #111111;
+  color: var(--ink);
   background: #f4e8df;
 }
 .booking-title {
@@ -189,12 +189,12 @@
   overflow-wrap: anywhere;
 }
 .booking-title:hover {
-  color: #111111;
+  color: var(--ink);
 }
 .booking-notes {
   white-space: pre-line;
-  color: #73716e;
-  font-size: 14px;
+  color: var(--muted);
+  font-size: var(--text-md);
   line-height: 1.6;
   margin-top: 3px;
   overflow-wrap: anywhere;
@@ -213,8 +213,8 @@
   min-width: 0;
 }
 .ticket-stop-label {
-  color: #73716e;
-  font-size: 12px;
+  color: var(--muted);
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 .ticket-clock {
@@ -222,7 +222,7 @@
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.035em;
-  color: #111111;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 .ticket-stop strong {
@@ -231,44 +231,44 @@
   overflow-wrap: anywhere;
 }
 .ticket-stop > span:not(.ticket-stop-label) {
-  font-size: 15px;
-  color: #585653;
+  font-size: var(--text-md);
+  color: var(--ink-soft);
   line-height: 1.35;
 }
 .ticket-stop small {
-  color: #73716e;
-  font-size: 13px;
+  color: var(--muted);
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 .ticket-stop-end {
   text-align: right;
 }
 .ticket-time-unknown {
-  font-size: 14px;
+  font-size: var(--text-md);
   padding: 8px 0;
 }
 .ticket-path {
   display: flex;
   align-items: center;
-  color: #a29d97;
+  color: var(--muted);
   gap: 7px;
 }
 .ticket-path > span {
-  border-top: 1px dashed #c6c1b9;
+  border-top: 1px dashed var(--muted-soft);
   flex: 1;
 }
 .booking-document {
   position: relative;
   grid-column: 2;
   grid-row: 1 / span 2;
-  border-left: 1px dashed #d8d4ce;
+  border-left: 1px dashed var(--line-strong);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 14px;
   padding: 24px 20px;
-  color: #585653;
+  color: var(--ink-soft);
 }
 .booking-document:before,
 .booking-document:after {
@@ -277,9 +277,9 @@
   left: -8px;
   width: 14px;
   height: 14px;
-  border: 1px solid #e3e0dc;
+  border: 1px solid var(--line);
   border-radius: 50%;
-  background: #faf8f5;
+  background: var(--bg);
 }
 .booking-document:before {
   top: -8px;
@@ -288,9 +288,9 @@
   bottom: -8px;
 }
 .booking-document > span {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 550;
-  color: #111111;
+  color: var(--ink);
 }
 .booking-document .button {
   width: 100%;
@@ -301,15 +301,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 20px;
-  border-top: 1px solid #e9e6e1;
+  border-top: 1px solid var(--line);
   padding: 14px 28px;
-  background: #faf8f5;
+  background: var(--bg);
   min-width: 0;
 }
 .booking-people-label,
 .booking-people-empty {
-  font-size: 13px;
-  color: #73716e;
+  font-size: var(--text-sm);
+  color: var(--muted);
 }
 .booking-people-label {
   margin-right: 5px;
@@ -318,8 +318,8 @@
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  font-size: 14px;
-  color: #32312f;
+  font-size: var(--text-md);
+  color: var(--ink);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -331,9 +331,9 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: #ece9e4;
-  color: #111111;
-  font-size: 11px;
+  background: var(--line);
+  color: var(--ink);
+  font-size: var(--text-xs);
   font-weight: 650;
 }
 .stay-dates {
@@ -350,7 +350,7 @@
   min-width: 0;
 }
 .stay-dates > svg {
-  color: #a29d97;
+  color: var(--muted);
 }
 .stay-dates strong {
   font-size: 17px;
@@ -358,28 +358,28 @@
   font-weight: 600;
 }
 .stay-dates time {
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .stay-dates small {
-  color: #73716e;
-  font-size: 11px;
+  color: var(--muted);
+  font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
 .stay-location {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #585653;
+  color: var(--ink-soft);
   margin-top: 22px;
   text-decoration: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 .stay-location span {
   overflow-wrap: anywhere;
 }
 .stay-location:hover {
-  color: #111111;
+  color: var(--ink);
 }
 .travel-empty {
   display: flex;
@@ -387,10 +387,10 @@
   align-items: center;
   text-align: center;
   padding: 55px 22px;
-  border: 1px dashed #d8d4ce;
+  border: 1px dashed var(--line-strong);
   border-radius: 16px;
   gap: 14px;
-  background: #fff;
+  background: var(--surface);
 }
 .travel-empty-icon {
   display: flex;
@@ -399,16 +399,16 @@
   width: 66px;
   height: 66px;
   border-radius: 50%;
-  color: #111111;
-  background: #ece9e4;
+  color: var(--ink);
+  background: var(--line);
 }
 .travel-empty h3 {
   font-size: 22px;
   font-weight: 600;
 }
 .travel-empty p {
-  font-size: 14px;
-  color: #73716e;
+  font-size: var(--text-md);
+  color: var(--muted);
   max-width: 440px;
 }
 .travel-empty-actions {
@@ -425,8 +425,8 @@
 }
 .person-card {
   padding: 24px;
-  background: #fff;
-  border: 1px solid #e3e0dc;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 16px;
   min-width: 0;
 }
@@ -438,7 +438,7 @@
 .person-initials-large {
   width: 48px;
   height: 48px;
-  font-size: 15px;
+  font-size: var(--text-md);
 }
 .person-card-header > div {
   min-width: 0;
@@ -450,8 +450,8 @@
   overflow-wrap: anywhere;
 }
 .person-card-header p {
-  color: #73716e;
-  font-size: 12px;
+  color: var(--muted);
+  font-size: var(--text-xs);
   margin-top: 3px;
 }
 .person-bookings {
@@ -465,10 +465,10 @@
   gap: 9px;
   text-align: left;
   min-height: 44px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   padding: 8px 0;
-  color: #585653;
-  border-top: 1px solid #e9e6e1;
+  color: var(--ink-soft);
+  border-top: 1px solid var(--line);
 }
 .person-bookings button > span {
   flex: 1;
@@ -476,28 +476,28 @@
   overflow-wrap: anywhere;
 }
 .person-bookings button > small {
-  font-size: 11px;
+  font-size: var(--text-xs);
   flex-shrink: 0;
-  color: #73716e;
+  color: var(--muted);
 }
 .person-bookings button:hover,
 .person-sources button:hover {
-  color: #111111;
+  color: var(--ink);
 }
 .person-no-events {
-  color: #73716e;
-  font-size: 13px;
+  color: var(--muted);
+  font-size: var(--text-sm);
   padding-top: 15px;
-  border-top: 1px solid #e9e6e1;
+  border-top: 1px solid var(--line);
 }
 .person-sources {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid #e9e6e1;
+  border-top: 1px solid var(--line);
 }
 .person-sources > span {
-  color: #73716e;
-  font-size: 11px;
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 .person-sources button {
   display: flex;
@@ -506,9 +506,9 @@
   width: 100%;
   min-height: 44px;
   padding: 9px 0 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: left;
-  color: #585653;
+  color: var(--ink-soft);
 }
 .person-sources button > span {
   flex: 1;
@@ -553,7 +553,7 @@
     padding-top: 8px;
   }
   .travel-section-heading .button {
-    font-size: 12px;
+    font-size: var(--text-xs);
     padding: 9px 11px;
     white-space: normal;
     text-align: center;
@@ -582,7 +582,7 @@
     font-size: 18px;
   }
   .booking-notes {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .ticket-journey {
     grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr);
@@ -593,13 +593,13 @@
     font-size: 26px;
   }
   .ticket-stop strong {
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .ticket-stop > span:not(.ticket-stop-label) {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .ticket-stop small {
-    font-size: 10px;
+    font-size: var(--text-xs);
   }
   .ticket-path {
     gap: 3px;
@@ -615,7 +615,7 @@
     grid-row: auto;
     order: 3;
     border-left: 0;
-    border-top: 1px dashed #d8d4ce;
+    border-top: 1px dashed var(--line-strong);
     flex-direction: row;
     justify-content: flex-start;
     padding: 14px 18px;
@@ -626,7 +626,7 @@
     height: 22px;
   }
   .booking-document > span {
-    font-size: 13px;
+    font-size: var(--text-sm);
     flex: 1;
   }
   .booking-document .button {
@@ -645,12 +645,12 @@
     flex-basis: 100%;
   }
   .booking-person {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .person-initials {
     width: 27px;
     height: 27px;
-    font-size: 10px;
+    font-size: var(--text-xs);
   }
   .stay-dates {
     grid-template-columns: minmax(0, 1fr) 15px minmax(0, 1fr);
@@ -658,19 +658,19 @@
     margin-top: 22px;
   }
   .stay-dates strong {
-    font-size: 14px;
+    font-size: var(--text-md);
   }
   .stay-dates time {
     display: flex;
     flex-direction: column;
     gap: 3px;
-    font-size: 14px;
+    font-size: var(--text-md);
   }
   .stay-dates small {
-    font-size: 10px;
+    font-size: var(--text-xs);
   }
   .stay-location {
-    font-size: 12px;
+    font-size: var(--text-xs);
     margin-top: 18px;
   }
   .travel-empty {
@@ -692,13 +692,13 @@
   .person-initials-large {
     width: 44px;
     height: 44px;
-    font-size: 14px;
+    font-size: var(--text-md);
   }
   .person-card h3 {
     font-size: 17px;
   }
   .person-bookings button {
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 }
 .people-duplicates .discovered-person {
@@ -719,22 +719,22 @@
 }
 .booking-title,
 .person-card h3 {
-  color: #111111;
+  color: var(--ink);
 }
 .booking-title {
   min-height: 44px;
 }
 .booking-document .button {
-  color: #fff;
-  border-color: #111111;
-  background: #111111;
+  color: var(--on-ink);
+  border-color: var(--ink);
+  background: var(--ink);
 }
 .ticket-stop small,
 .stay-dates small,
 .person-initials,
 .person-bookings button > small,
 .person-sources > span {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .stay-location {
   min-height: 44px;
@@ -749,13 +749,13 @@
 }
 .people-room-link p {
   flex: 1 1 200px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 .person-identity {
   margin: 12px 0 0 62px;
-  color: #73716e;
-  font-size: 12px;
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 .person-identity > summary {
   min-height: 32px;
@@ -765,27 +765,27 @@
 }
 .person-identity .identity-code {
   padding: 5px 0;
-  color: #111111;
+  color: var(--ink);
 }
 .person-identity .identity-code button {
   min-width: 44px;
   min-height: 44px;
 }
 .people-document-tools {
-  border-top: 1px solid #e3e0dc;
+  border-top: 1px solid var(--line);
   margin-top: 24px;
   padding-top: 8px;
 }
 .people-document-tools > summary {
   min-height: 44px;
   padding: 12px 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   cursor: pointer;
 }
 .people-document-tools .people-discovery {
   margin-top: 10px;
-  background: #faf8f5;
+  background: var(--bg);
 }
 .atlas-timeline-heading-hidden {
   position: absolute;
@@ -812,13 +812,13 @@
   left: 8px;
   top: 23px;
   bottom: -22px;
-  border-left: 2px solid #f45a22;
+  border-left: 2px solid var(--accent);
 }
 .atlas-timeline .timeline-dot {
   width: 14px;
   height: 14px;
-  border: 2px solid #f45a22;
-  background: #faf8f5;
+  border: 2px solid var(--accent);
+  background: var(--bg);
   margin: 15px 0 0 2px;
 }
 .atlas-timeline .event-body {
@@ -832,8 +832,8 @@
   gap: 7px;
 }
 .atlas-timeline .event-time {
-  color: #111111;
-  font-size: 15px;
+  color: var(--ink);
+  font-size: var(--text-md);
   font-weight: 700;
   line-height: 1.45;
   padding-top: 11px;
@@ -845,21 +845,21 @@
   min-width: 0;
   min-height: 44px;
   padding: 10px 0;
-  font-size: 15px;
+  font-size: var(--text-md);
   line-height: 1.45;
-  color: #111111;
+  color: var(--ink);
   font-weight: 600;
 }
 .atlas-timeline .atlas-event-zone {
-  font-size: 12px;
-  color: #73716e;
+  font-size: var(--text-xs);
+  color: var(--muted);
   margin: 0 0 4px;
   line-height: 1.5;
 }
 .atlas-timeline .event-end,
 .atlas-timeline .event-end > span {
-  color: #73716e;
-  font-size: 12px;
+  color: var(--muted);
+  font-size: var(--text-xs);
   line-height: 1.6;
   margin-top: 0;
 }
@@ -877,15 +877,15 @@
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  color: #73716e;
+  color: var(--muted);
 }
 .atlas-event-menu > summary::-webkit-details-marker {
   display: none;
 }
 .atlas-event-menu > summary:hover,
 .atlas-event-menu[open] > summary {
-  background: #eeebe6;
-  color: #111111;
+  background: var(--line);
+  color: var(--ink);
 }
 .atlas-event-menu > div {
   position: absolute;
@@ -895,9 +895,9 @@
   width: 225px;
   max-width: 70vw;
   padding: 6px;
-  border: 1px solid #e3e0dc;
+  border: 1px solid var(--line);
   border-radius: 14px;
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 10px 35px #11111114;
 }
 .atlas-event-menu :is(button, a) {
@@ -908,13 +908,13 @@
   width: 100%;
   padding: 10px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
-  color: #111111;
+  color: var(--ink);
   text-decoration: none;
 }
 .atlas-event-menu :is(button, a):hover {
-  background: #f4f1ec;
+  background: var(--surface-2);
 }
 .atlas-event-actions {
   display: flex;
@@ -936,22 +936,22 @@
   padding: 9px 13px;
   border: 0;
   border-radius: 12px;
-  background: #eeebe6;
-  color: #111111;
-  font-size: 13px;
+  background: var(--line);
+  color: var(--ink);
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.4;
   margin: 0;
   text-decoration: none;
 }
 .atlas-timeline .atlas-document-action.is-ticket {
-  background: #111111;
-  color: #fff;
+  background: var(--ink);
+  color: var(--on-ink);
 }
 .atlas-event-details {
   margin-top: 7px;
-  font-size: 12px;
-  color: #73716e;
+  font-size: var(--text-xs);
+  color: var(--muted);
 }
 .atlas-event-details > summary {
   cursor: pointer;
@@ -959,18 +959,18 @@
   padding: 7px 0;
 }
 .atlas-timeline .atlas-event-details .event-details {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.6;
-  color: #585653;
+  color: var(--ink-soft);
   white-space: pre-line;
   padding-top: 3px;
 }
 .atlas-timeline .ongoing-stay {
-  background: #eeebe6;
+  background: var(--line);
   border: 0;
   border-radius: 12px;
-  color: #111111;
-  font-size: 13px;
+  color: var(--ink);
+  font-size: var(--text-sm);
   line-height: 1.5;
   padding: 13px;
   margin-bottom: 18px;
@@ -981,9 +981,9 @@
 }
 .atlas-timeline .add-day-button {
   min-height: 44px;
-  color: #111111;
-  border-color: #d8d4ce;
-  font-size: 14px;
+  color: var(--ink);
+  border-color: var(--line-strong);
+  font-size: var(--text-md);
 }
 .atlas-timeline .empty-day {
   padding: 24px 12px;
@@ -992,7 +992,7 @@
   font-size: 19px;
 }
 .atlas-timeline .empty-day p {
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .atlas-timeline.is-compact .event-list {
   padding-top: 0;
@@ -1011,10 +1011,10 @@
   margin-top: 0;
 }
 .atlas-timeline.is-compact .event-title {
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .atlas-timeline.is-compact .event-time {
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 .atlas-timeline.is-compact .event-row:not(:last-child)::after {
   bottom: -16px;
@@ -1042,7 +1042,7 @@
     grid-row: auto;
     order: 3;
     border-left: 0;
-    border-top: 1px dashed #d8d4ce;
+    border-top: 1px dashed var(--line-strong);
     flex-direction: row;
     justify-content: flex-start;
     padding: 14px 18px;

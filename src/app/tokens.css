@@ -1,0 +1,47 @@
+/*
+ * Design tokens of the Atlas interface: warm neutrals, black controls and a
+ * single orange accent. Components use these variables instead of raw values.
+ */
+:root {
+  /* Surfaces */
+  --surface: #ffffff;
+  --bg: #faf8f5;
+  --surface-2: #efede9;
+
+  /* Lines */
+  --line: #e3e0dc;
+  --line-strong: #d7d3ce;
+
+  /* Text and controls */
+  --ink: #111111;
+  --ink-hover: #303030;
+  --ink-soft: #4a4744;
+  --muted: #6b6966;
+  --muted-soft: #a29d97;
+  --on-ink: #ffffff;
+
+  /* Accent: the only signal color ("now", focus, active points) */
+  --accent: #f45a22;
+  --accent-strong: #bd471e;
+  --accent-ink: #923c29;
+  --accent-soft: #fff2ed;
+  --accent-line: #f1d7ca;
+  --danger: #a43a32;
+
+  /* Type */
+  --font-sans:
+    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+
+  /* Shape */
+  --radius: 8px;
+
+  font-family: var(--font-sans);
+  color: var(--ink);
+  background: var(--bg);
+  font-synthesis: none;
+}

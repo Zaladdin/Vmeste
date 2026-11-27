@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Luggage, WifiOff } from "lucide-react";
+import { WifiOff } from "lucide-react";
 import {
   browserOnline,
   checkAppUser,
@@ -87,9 +87,7 @@ export function AppAccess({ children }: { children: ReactNode }) {
   return (
     <main className="app-access">
       <div className="app-access-card">
-        <span className="app-access-brand">
-          <Luggage size={27} aria-hidden="true" /> Вместе
-        </span>
+        <span className="app-access-brand">вместе</span>
         <h1>Ваши поездки начинаются здесь</h1>
         <p>
           Войдите или создайте аккаунт, чтобы добавлять билеты, бронирования и

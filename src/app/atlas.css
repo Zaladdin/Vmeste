@@ -1,16 +1,5 @@
 :root {
-  --bg: #faf8f5;
-  --sidebar: #faf8f5;
-  --text: #111111;
-  --muted: #73716e;
-  --line: #e3e0dc;
-  --green: #111111;
-  --green-hover: #303030;
-  --sage: #efede9;
-  --atlas-orange: #f45a22;
   --atlas-nav-height: calc(76px + env(safe-area-inset-bottom, 0px));
-  color: var(--text);
-  background: var(--bg);
 }
 .sr-only {
   position: absolute;
@@ -30,33 +19,33 @@ summary:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline-color: #bd471e;
+  outline-color: var(--accent-strong);
 }
 .button.primary {
-  background: #111;
-  border-color: #111;
-  color: #fff;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
   box-shadow: none;
 }
 .button.primary:hover {
-  background: #303030;
+  background: var(--ink-hover);
 }
 .button.secondary {
-  color: #111;
-  border-color: #d7d3ce;
-  background: #f8f6f3;
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--surface-2);
 }
 .button.secondary:hover {
-  color: #111;
-  background: #efede9;
-  border-color: #bbb6af;
+  color: var(--ink);
+  background: var(--surface-2);
+  border-color: var(--muted-soft);
 }
 .button {
   white-space: normal;
 }
 .dialog {
-  background: #faf8f5;
-  border: 1px solid #e3e0dc;
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 24px;
 }
 .dialog-heading {
@@ -73,21 +62,21 @@ select:focus-visible {
 .editor input:focus,
 .editor select:focus,
 .editor textarea:focus {
-  border-color: #777;
-  outline-color: #bd471e;
+  border-color: var(--muted);
+  outline-color: var(--accent-strong);
 }
 .app-access {
-  background: #f0eeea;
+  background: var(--surface-2);
 }
 .app-access-card {
-  border-color: #dedbd6;
+  border-color: var(--line-strong);
   box-shadow: 0 18px 65px #2420180c;
 }
 .app-access-brand {
-  color: #111;
+  color: var(--ink);
 }
 .app-access-card > p {
-  color: #66635f;
+  color: var(--ink-soft);
 }
 .app-access-offline {
   position: fixed;
@@ -102,9 +91,9 @@ select:focus-visible {
   align-items: center;
   gap: 8px;
   border-radius: 999px;
-  background: #111;
-  color: #fff;
-  font-size: 13px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: var(--text-sm);
   line-height: 1.3;
   pointer-events: none;
 }
@@ -123,18 +112,18 @@ select:focus-visible {
   border-color: var(--line);
 }
 .member-row .member-name:focus {
-  border-color: #777;
-  background: #fff;
+  border-color: var(--muted);
+  background: var(--surface);
 }
 .app-access .cloud-account input {
-  border-color: #d7d3ce;
+  border-color: var(--line-strong);
 }
 
 .atlas-shell {
   height: 100svh;
   overflow: hidden;
-  background: #faf8f5;
-  color: #111;
+  background: var(--bg);
+  color: var(--ink);
 }
 .atlas-header {
   position: fixed;
@@ -158,8 +147,8 @@ select:focus-visible {
   letter-spacing: -2px;
   justify-self: start;
   line-height: 1.2;
-  color: #111;
-  text-shadow: 0 1px 10px #fff;
+  color: var(--ink);
+  text-shadow: 0 1px 10px var(--surface);
 }
 .atlas-trip-select {
   position: relative;
@@ -175,9 +164,9 @@ select:focus-visible {
   height: 46px;
   padding: 0 40px 0 19px;
   appearance: none;
-  border: 1px solid #111;
+  border: 1px solid var(--ink);
   border-radius: 28px;
-  background: #111;
+  background: var(--ink);
   color: transparent;
   font-size: 18px;
   font-weight: 650;
@@ -188,12 +177,12 @@ select:focus-visible {
   position: absolute;
   top: 14px;
   right: 14px;
-  color: white;
+  color: var(--on-ink);
   pointer-events: none;
 }
 .atlas-trip-select select option {
-  color: #fff;
-  background: #111;
+  color: var(--on-ink);
+  background: var(--ink);
 }
 .atlas-trip-label {
   position: absolute;
@@ -204,7 +193,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   pointer-events: none;
-  color: #fff;
+  color: var(--on-ink);
   font-size: 18px;
   font-weight: 650;
   overflow: hidden;
@@ -216,8 +205,8 @@ select:focus-visible {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: #111;
-  color: white;
+  background: var(--ink);
+  color: var(--on-ink);
   font-size: 17px;
   font-weight: 700;
   justify-self: end;
@@ -226,8 +215,8 @@ select:focus-visible {
   min-height: 46px;
   border-radius: 28px;
   padding: 10px 20px;
-  background: #111;
-  color: white;
+  background: var(--ink);
+  color: var(--on-ink);
   font-weight: 600;
 }
 .atlas-map-surface {
@@ -255,7 +244,7 @@ select:focus-visible {
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior-y: contain;
-  background: #faf8f5;
+  background: var(--bg);
   border-radius: 30px 30px 0 0;
   box-shadow: 0 -8px 30px #28241d08;
   scrollbar-width: thin;
@@ -273,7 +262,7 @@ select:focus-visible {
   height: 4px;
   width: 44px;
   border-radius: 10px;
-  background: #b9b5af;
+  background: var(--muted-soft);
 }
 .atlas-sheet-heading {
   display: flex;
@@ -293,7 +282,7 @@ select:focus-visible {
   position: relative;
   display: inline-flex;
   align-items: center;
-  color: #73716e;
+  color: var(--muted);
   max-width: 130px;
   margin-left: auto;
 }
@@ -301,8 +290,8 @@ select:focus-visible {
   appearance: none;
   background: transparent;
   border: 0;
-  color: #73716e;
-  font-size: 15px;
+  color: var(--muted);
+  font-size: var(--text-md);
   font-weight: 600;
   min-height: 44px;
   width: 100%;
@@ -317,8 +306,8 @@ select:focus-visible {
 .atlas-segments {
   display: flex;
   height: 44px;
-  border: 1px solid #dedbd6;
-  background: #eeece9;
+  border: 1px solid var(--line-strong);
+  background: var(--line);
   border-radius: 13px;
   padding: 2px;
   margin-bottom: 10px;
@@ -328,13 +317,13 @@ select:focus-visible {
   min-width: 0;
   border-radius: 11px;
   min-height: 36px;
-  font-size: 15px;
+  font-size: var(--text-md);
   font-weight: 600;
-  color: #292725;
+  color: var(--ink);
 }
 .atlas-segments button.active {
-  background: #111;
-  color: #fff;
+  background: var(--ink);
+  color: var(--on-ink);
 }
 .atlas-panel-expanded {
   top: 88px;
@@ -371,10 +360,10 @@ select:focus-visible {
   place-items: center;
   width: 35px;
   height: 35px;
-  background: #e7e5e2;
+  background: var(--line);
   border-radius: 50%;
-  color: #111;
-  font-size: 12px;
+  color: var(--ink);
+  font-size: var(--text-xs);
   font-weight: 750;
 }
 .atlas-invite {
@@ -384,10 +373,10 @@ select:focus-visible {
   min-height: 44px;
   padding: 10px 12px;
   border-radius: 25px;
-  color: #333;
+  color: var(--ink);
   background: #fffffff0;
   box-shadow: 0 2px 14px #19171412;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .atlas-bottom-nav {
@@ -399,8 +388,8 @@ select:focus-visible {
   display: flex;
   align-items: stretch;
   justify-content: center;
-  background: #faf8f5;
-  border-top: 1px solid #dedbd6;
+  background: var(--bg);
+  border-top: 1px solid var(--line-strong);
 }
 .atlas-bottom-nav > button {
   position: relative;
@@ -412,13 +401,13 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   padding: 9px 3px 10px;
-  color: #77736e;
+  color: var(--muted);
 }
 .atlas-bottom-nav > button.active {
-  color: #111;
+  color: var(--ink);
 }
 .atlas-bottom-nav > button.active::after {
   content: "";
@@ -427,15 +416,15 @@ select:focus-visible {
   height: 2px;
   width: 18px;
   border-radius: 4px;
-  background: #111;
+  background: var(--ink);
 }
 .atlas-bottom-nav .active .lucide-map-pin circle {
-  fill: #faf8f5;
-  stroke: #faf8f5;
+  fill: var(--bg);
+  stroke: var(--bg);
 }
 .atlas-list-mode .atlas-header {
-  background: #faf8f5;
-  border-bottom: 1px solid #e3e0dc;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
 }
 .atlas-list-mode .atlas-main {
   top: 90px;
@@ -469,14 +458,14 @@ select:focus-visible {
   margin: 0 auto;
 }
 .atlas-shell .empty-trips > .event-icon {
-  background: #efede9;
-  color: #111;
+  background: var(--surface-2);
+  color: var(--ink);
 }
 .atlas-shell .empty-trips > h1 {
   font-size: 32px;
 }
 .atlas-shell .empty-trips > p {
-  color: #73716e;
+  color: var(--muted);
 }
 .atlas-shell .empty-trips > .text-button {
   min-height: 44px;
@@ -492,26 +481,26 @@ select:focus-visible {
   padding: 14px 2px;
   min-height: 50px;
   text-align: left;
-  border-bottom: 1px solid #e3e0dc;
-  font-size: 15px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-md);
   line-height: 1.4;
 }
 .atlas-menu-list > button:hover {
-  background: #f0eeea;
+  background: var(--surface-2);
 }
 .atlas-menu-list > button > svg {
-  color: #73716e;
+  color: var(--muted);
 }
 .atlas-menu-count {
   margin-left: auto;
-  background: #e9e6e2;
+  background: var(--line);
   padding: 2px 8px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .atlas-storage-note {
-  color: #73716e;
-  font-size: 13px;
+  color: var(--muted);
+  font-size: var(--text-sm);
   line-height: 1.6;
 }
 .atlas-storage-note > svg {
@@ -525,39 +514,39 @@ select:focus-visible {
 }
 .atlas-shell .account-toolbar > span {
   width: 100%;
-  font-size: 16px;
-  color: #111;
+  font-size: var(--text-lg);
+  color: var(--ink);
 }
 .atlas-shell .copy-value {
   max-width: 100%;
 }
 .atlas-shell .toast {
   bottom: calc(var(--atlas-nav-height) + 15px);
-  background: #111;
-  color: white;
-  border-color: #111;
+  background: var(--ink);
+  color: var(--on-ink);
+  border-color: var(--ink);
 }
 .atlas-shell .recognition-notice,
 .atlas-shell .recognition-budget,
 .atlas-shell .worker-status {
-  background: #efede9;
-  border-color: #ddd8d1;
-  color: #55514a;
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--ink-soft);
 }
 .atlas-shell .upload-area {
-  background: #fff;
-  border-color: #c7c1b8;
+  background: var(--surface);
+  border-color: var(--muted-soft);
 }
 .atlas-shell .document-row {
-  border-color: #e3e0dc;
+  border-color: var(--line);
 }
 .atlas-shell .places-section .place-row {
-  background: #fff;
-  border-color: #e3e0dc;
+  background: var(--surface);
+  border-color: var(--line);
 }
 .atlas-shell .places-section .event-icon {
-  color: #111;
-  background: #efede9;
+  color: var(--ink);
+  background: var(--surface-2);
 }
 .atlas-shell .places-section .section-heading {
   flex-wrap: wrap;
@@ -579,14 +568,14 @@ select:focus-visible {
     max-width: 130px;
   }
   .atlas-trip-select select {
-    font-size: 16px;
+    font-size: var(--text-lg);
     padding-left: 13px;
     padding-right: 29px;
   }
   .atlas-trip-label {
     left: 13px;
     right: 29px;
-    font-size: 16px;
+    font-size: var(--text-lg);
   }
   .atlas-trip-select > svg {
     right: 9px;
@@ -595,7 +584,7 @@ select:focus-visible {
   .atlas-profile {
     width: 42px;
     height: 42px;
-    font-size: 15px;
+    font-size: var(--text-md);
   }
   .atlas-sheet {
     padding-left: 16px;
@@ -605,10 +594,10 @@ select:focus-visible {
     font-size: 23px;
   }
   .atlas-day-select select {
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .atlas-bottom-nav > button {
-    font-size: 11px;
+    font-size: var(--text-xs);
   }
   .atlas-invite span {
     display: none;
@@ -640,7 +629,7 @@ select:focus-visible {
     border-radius: 25px;
     padding: 24px;
     box-shadow: 0 4px 30px #29251e08;
-    border: 1px solid #e3e0dc;
+    border: 1px solid var(--line);
   }
   .atlas-sheet-handle {
     display: none;
@@ -665,7 +654,7 @@ select:focus-visible {
     bottom: 24px;
     width: min(450px, calc(100vw - 760px));
     min-width: 290px;
-    border: 1px solid #e3e0dc;
+    border: 1px solid var(--line);
     border-radius: 24px;
     box-shadow: 0 4px 25px #19171410;
   }

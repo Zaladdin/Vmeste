@@ -1,6 +1,6 @@
 .rooms-hub {
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--surface);
   border-radius: 14px;
   margin: 0 0 22px;
 }
@@ -28,7 +28,7 @@
 .room-detail > p,
 .room-person > p {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.6;
 }
 .room-join,
@@ -47,7 +47,7 @@
   gap: 7px;
   flex: 1 1 220px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .room-join input,
 .room-link select,
@@ -59,7 +59,7 @@
   border-radius: 8px;
   padding: 10px;
   font: inherit;
-  background: #fff;
+  background: var(--surface);
 }
 .room-create {
   display: grid;
@@ -83,10 +83,10 @@
   gap: 12px;
   text-align: left;
   padding: 15px;
-  background: #f5f8fd;
-  border: 1px solid #e1e8f2;
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  color: var(--text);
+  color: var(--ink);
   cursor: pointer;
   min-width: 0;
 }
@@ -121,13 +121,13 @@
 }
 .room-invite {
   padding: 16px;
-  border: 1px solid #bfd0f1;
-  background: #edf3ff;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
   border-radius: 10px;
   margin: 18px 0;
 }
 .room-invite p {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   line-height: 1.6;
   margin-top: 10px;
@@ -150,13 +150,13 @@
 .room-person h4,
 .room-plan h4 {
   margin-bottom: 10px;
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 .room-event-notes {
   white-space: pre-wrap;
 }
 .room-plan p {
-  font-size: 14px;
+  font-size: var(--text-md);
   margin: 9px 0;
 }
 .room-plan small {
@@ -166,7 +166,7 @@
 @media (max-width: 640px) {
   .room-join input,
   .room-link select {
-    font-size: 16px;
+    font-size: var(--text-lg);
   }
   .rooms-hub > summary {
     flex-wrap: wrap;
@@ -178,13 +178,13 @@
 .room-confirmation {
   padding: 16px;
   margin: 12px 0;
-  border: 1px solid #e6bcb2;
+  border: 1px solid var(--accent-line);
   border-radius: 10px;
-  background: #fff7f4;
+  background: var(--bg);
 }
 .room-confirmation > p {
   margin: 10px 0;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.6;
 }
 
@@ -194,9 +194,9 @@
   gap: 8px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: #fff2ed;
-  color: #923c29;
-  font-size: 13px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--text-sm);
 }
 .room-warning svg {
   flex-shrink: 0;

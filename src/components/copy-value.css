@@ -3,7 +3,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 10px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   min-width: 0;
 }
 .identity-code > span {
@@ -12,7 +12,7 @@
 .identity-code code {
   overflow-wrap: anywhere;
   user-select: all;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .identity-code small {
   flex-basis: 100%;

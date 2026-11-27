@@ -13,6 +13,38 @@ const normalized = (value: string) =>
   value.normalize("NFKC").trim().replace(/\s+/gu, " ");
 const queryKey = (value: string) => normalized(value).toLocaleLowerCase("ru");
 const MAX_PLACES = 12;
+/** Most remembered addresses kept per account. */
+export const MAX_REMEMBERED_PLACES = 500;
+
+/** Same address, different spacing or case, maps to one remembered point. */
+export function placeKey(query: string): string {
+  return queryKey(query);
+}
+
+/** Remembered points from storage; anything malformed is ignored. */
+export function parseRememberedPlaces(
+  value: unknown,
+): Map<string, MapSearchResult> {
+  const places = new Map<string, MapSearchResult>();
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return places;
+  for (const [key, entry] of Object.entries(value).slice(
+    0,
+    MAX_REMEMBERED_PLACES,
+  )) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const { lat, lon, label } = entry as Record<string, unknown>;
+    if (
+      key.length > 0 &&
+      key.length <= 300 &&
+      validCoordinate(lat, lon) &&
+      typeof label === "string" &&
+      label.length <= 300
+    )
+      places.set(key, { lat, lon: lon as number, label });
+  }
+  return places;
+}
 
 /** Labels may flip around the marker; the 44px numbered anchor stays put. */
 export function mapLabelLayout(

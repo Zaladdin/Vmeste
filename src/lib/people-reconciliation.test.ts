@@ -22,7 +22,7 @@ async function fixture() {
     members: [{ id: "self", name: "Я" }],
     events: [{ ...sampleTrip.events[0], memberIds: ["self"] }],
   };
-  await saveTrip(trip);
+  const savedTrip = await saveTrip(trip);
   const blob = new Blob(["synthetic PDF"], { type: "application/pdf" });
   const document: StoredDocument = {
     id: crypto.randomUUID(),
@@ -39,7 +39,7 @@ async function fixture() {
     },
   };
   await saveDocument(document);
-  return { trip, document };
+  return { trip: savedTrip, document };
 }
 
 describe("confirm document people separately from scheduling", () => {

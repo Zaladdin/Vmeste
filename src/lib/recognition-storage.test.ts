@@ -37,8 +37,11 @@ const flight: BookingDraft = {
 };
 const result = { events: [flight], warnings: [] };
 async function setup(fingerprint = "a".repeat(64)) {
-  const trip = { ...sampleTrip, id: crypto.randomUUID(), events: [] };
-  await saveTrip(trip);
+  const trip = await saveTrip({
+    ...sampleTrip,
+    id: crypto.randomUUID(),
+    events: [],
+  });
   const document: StoredDocument = {
     id: crypto.randomUUID(),
     tripId: trip.id,

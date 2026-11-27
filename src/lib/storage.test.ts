@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { createAccountStorage } from "./storage";
+import { createAccountStorage, TripConflictError } from "./storage";
 const {
   saveTrip,
   loadTrips,
@@ -44,6 +44,25 @@ describe("local repository", () => {
     await removeTrip(trip.id);
     expect((await loadTrips()).some((t) => t.id === trip.id)).toBe(false);
     expect(await listDocuments(trip.id)).toEqual([]);
+  });
+
+  it("rejects a save based on an outdated copy instead of overwriting newer edits", async () => {
+    const original = await saveTrip({ ...sampleTrip, id: crypto.randomUUID() });
+    expect(original.revision).toBe(1);
+    const fromOtherTab = await saveTrip({
+      ...original,
+      title: "Из другой вкладки",
+    });
+    expect(fromOtherTab.revision).toBe(2);
+    await expect(
+      saveTrip({ ...original, title: "Устаревшая правка" }),
+    ).rejects.toThrow(TripConflictError);
+    expect((await loadTrips()).find((t) => t.id === original.id)?.title).toBe(
+      "Из другой вкладки",
+    );
+    const removed = await removeEvent(fromOtherTab, fromOtherTab.events[0].id);
+    expect(removed.revision).toBe(3);
+    await expect(saveTrip(fromOtherTab)).rejects.toThrow(TripConflictError);
   });
 
   it("starts with an empty account and does not recreate deleted trips", async () => {
@@ -162,5 +181,18 @@ describe("local repository", () => {
       ),
     ).rejects.toThrow("Поездка не найдена");
     expect(await getDocument("missing-document")).toBeUndefined();
+  });
+});
+
+describe("remembered map points", () => {
+  it("remembers points per account and keeps the latest choice", async () => {
+    const own = createAccountStorage("22222222-2222-4222-8222-222222222222");
+    const other = createAccountStorage("33333333-3333-4333-8333-333333333333");
+    await own.rememberPlace("hotel", { lat: 1, lon: 2, label: "A" });
+    await own.rememberPlace("hotel", { lat: 3, lon: 4, label: "B" });
+    expect(await own.loadRememberedPlaces()).toEqual({
+      hotel: { lat: 3, lon: 4, label: "B" },
+    });
+    expect(await other.loadRememberedPlaces()).toBeUndefined();
   });
 });

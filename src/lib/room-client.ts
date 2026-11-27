@@ -22,7 +22,22 @@ const roomSchema = z
     revision,
     updated_at: timestamp,
     members: z
-      .array(z.object({ user_id: uuid, joined_at: timestamp }).strict())
+      .array(
+        z
+          .object({
+            user_id: uuid,
+            joined_at: timestamp,
+            // Present once the room-member-names migration is applied.
+            display_name: z
+              .string()
+              .trim()
+              .min(1)
+              .max(60)
+              .nullable()
+              .optional(),
+          })
+          .strict(),
+      )
       .min(1)
       .max(50),
     links: z
@@ -61,6 +76,10 @@ const messages = {
     "Комнаты ещё не подключены. Нужно завершить настройку Supabase.",
   ROOM_INVALID_RESPONSE:
     "Не удалось проверить ответ комнаты. Обновите страницу и повторите действие.",
+  ROOM_INVALID_NAME:
+    "Имя в комнате — от 1 до 60 символов, без служебных знаков.",
+  ROOM_NAMES_NOT_READY:
+    "Имена в комнате ещё не включены: примените миграцию room_member_names в Supabase.",
   ROOM_UNAVAILABLE:
     "Не удалось связаться с комнатой. Проверьте интернет и повторите действие.",
 } as const;
@@ -87,7 +106,9 @@ function checkedTrip(
   code: "ROOM_INVALID_TRIP" | "ROOM_INVALID_RESPONSE",
 ) {
   try {
-    const trip = parseTrip(raw);
+    // The local save counter is not part of the shared plan (the server
+    // accepts only plan fields).
+    const { revision: _localRevision, ...trip } = parseTrip(raw);
     if (new TextEncoder().encode(JSON.stringify(trip)).byteLength > 1_048_576)
       fail(code);
     return trip;
@@ -300,4 +321,57 @@ export async function deleteRoom(
   roomId: string,
 ): Promise<void> {
   await rpc(userId, "delete_trip_room", { p_room_id: validId(roomId) });
+}
+
+/** The name this account shows to other members of the room. */
+export async function setRoomDisplayName(
+  userId: string,
+  roomId: string,
+  name: string,
+): Promise<TripRoom> {
+  const trimmed = typeof name === "string" ? name.trim() : "";
+  if (trimmed.length > 60) fail("ROOM_INVALID_NAME");
+  try {
+    return checkedRoom(
+      await rpc(userId, "set_trip_room_display_name", {
+        p_room_id: validId(roomId),
+        p_name: trimmed || null,
+      }),
+      userId,
+      roomId,
+    );
+  } catch (error) {
+    if (error instanceof RoomClientError && error.code === "ROOM_NOT_READY")
+      fail("ROOM_NAMES_NOT_READY");
+    throw error;
+  }
+}
+
+/** Errors that mean access is gone, as opposed to a network hiccup. */
+export function roomAccessLost(error: unknown): boolean {
+  return (
+    error instanceof RoomClientError &&
+    ["ROOM_FORBIDDEN", "ROOM_NOT_FOUND", "ROOM_AUTH_REQUIRED"].includes(
+      error.code,
+    )
+  );
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (typeof value === "object" && value !== null)
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, item]) => item !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, item]) => [key, canonical(item)]),
+    );
+  return value;
+}
+
+/** Whether the local trip already matches the published room plan. */
+export function samePlan(local: Trip, shared: Trip): boolean {
+  const { revision: _a, ...left } = local;
+  const { revision: _b, ...right } = shared;
+  return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 }

@@ -32,7 +32,8 @@
   line-height: 1.6;
 }
 .room-join,
-.room-link {
+.room-link,
+.room-name {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
@@ -40,7 +41,8 @@
   margin: 18px 0;
 }
 .room-join label,
-.room-link label {
+.room-link label,
+.room-name label {
   display: grid;
   gap: 7px;
   flex: 1 1 220px;
@@ -48,7 +50,8 @@
   font-size: 13px;
 }
 .room-join input,
-.room-link select {
+.room-link select,
+.room-name input {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -183,4 +186,19 @@
   margin: 10px 0;
   font-size: 14px;
   line-height: 1.6;
+}
+
+.room-warning {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff2ed;
+  color: #923c29;
+  font-size: 13px;
+}
+.room-warning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }

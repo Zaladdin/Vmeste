@@ -13,6 +13,7 @@ import {
   type Trip,
   type StoredDocument,
 } from "./model";
+import { MAX_REMEMBERED_PLACES } from "./atlas-map";
 import {
   buildImportPlan,
   recognitionResponseSchema,
@@ -20,9 +21,28 @@ import {
   type RecognitionResult,
 } from "./recognition";
 
+const REMEMBERED_PLACES_KEY = "remembered-places";
+const ROOM_COPIES_KEY = "room-copies";
+
+/** Raised when a save is based on an outdated copy of the trip. */
+export class TripConflictError extends Error {
+  constructor() {
+    super(
+      "План изменился в другой вкладке. Загружена свежая версия — повторите изменение.",
+    );
+    this.name = "TripConflictError";
+  }
+}
+
+/** Every stored write bumps the revision so stale copies cannot overwrite it. */
+function nextRevision(updated: Trip, current: Trip | undefined): Trip {
+  return { ...updated, revision: (current?.revision ?? 0) + 1 };
+}
+
 interface VmesteDatabase extends DBSchema {
   trips: { key: string; value: Trip };
-  settings: { key: string; value: boolean };
+  /** "initialized" flag and remembered map points (see atlas-map). */
+  settings: { key: string; value: boolean | Record<string, unknown> };
   documents: {
     key: string;
     value: StoredDocument;
@@ -89,15 +109,21 @@ export function createAccountStorage(userId: string) {
     );
   }
 
-  async function saveTrip(trip: Trip): Promise<void> {
-    const validated = parseTrip(trip);
+  /** Save an edited copy; rejects it if the stored trip changed meanwhile. */
+  async function saveTrip(trip: Trip): Promise<Trip> {
+    const parsed = parseTrip(trip);
     const db = await database();
     const transaction = db.transaction(["trips", "documents"], "readwrite");
     void transaction.done.catch(() => undefined);
     try {
+      const trips = transaction.objectStore("trips");
+      const current = await trips.get(parsed.id);
+      if (current && (current.revision ?? 0) !== (parsed.revision ?? 0))
+        throw new TripConflictError();
+      const validated = nextRevision(parsed, current);
       const memberIds = new Set(validated.members.map((member) => member.id));
       const documents = transaction.objectStore("documents");
-      await transaction.objectStore("trips").put(validated);
+      await trips.put(validated);
       for (const document of await documents.index("by-trip").getAll(trip.id)) {
         if (!document.people) continue;
         const people = document.people.filter((person) =>
@@ -107,6 +133,7 @@ export function createAccountStorage(userId: string) {
           await documents.put({ ...document, people });
       }
       await transaction.done;
+      return validated;
     } catch (error) {
       try {
         transaction.abort();
@@ -226,7 +253,10 @@ export function createAccountStorage(userId: string) {
         documents.set(doc.id, updated);
         changed.add(doc.id);
       }
-      const updated = parseTrip({ ...trip, members, events });
+      const updated = nextRevision(
+        parseTrip({ ...trip, members, events }),
+        source,
+      );
       for (const id of changed) await documentStore.put(documents.get(id)!);
       await tx.objectStore("trips").put(updated);
       await tx.done;
@@ -279,7 +309,7 @@ export function createAccountStorage(userId: string) {
         throw new Error(
           "Список участников изменился или имена не совпадают. Проверьте повторы ещё раз.",
         );
-      const updated = parseTrip({
+      const merged = parseTrip({
         ...trip,
         members: trip.members.filter((member) => !removed.has(member.id)),
         events: trip.events.map((event) => ({
@@ -291,6 +321,7 @@ export function createAccountStorage(userId: string) {
           ],
         })),
       });
+      const updated = nextRevision(merged, stored);
       const documents = tx.objectStore("documents");
       for (const document of await documents.index("by-trip").getAll(tripId)) {
         if (!document.people?.some((person) => removed.has(person.memberId)))
@@ -324,6 +355,52 @@ export function createAccountStorage(userId: string) {
       await tx.done.catch(() => undefined);
       throw error;
     }
+  }
+
+  /** Map points the user confirmed, keyed by normalized address. */
+  async function loadRememberedPlaces(): Promise<unknown> {
+    const db = await database();
+    return db.get("settings", REMEMBERED_PLACES_KEY);
+  }
+
+  async function rememberPlace(
+    key: string,
+    place: { lat: number; lon: number; label: string },
+  ): Promise<void> {
+    const db = await database();
+    const transaction = db.transaction("settings", "readwrite");
+    const stored = await transaction.store.get(REMEMBERED_PLACES_KEY);
+    const current = typeof stored === "object" && stored !== null ? stored : {};
+    const { [key]: _previous, ...others } = current;
+    const kept = Object.entries(others).slice(-(MAX_REMEMBERED_PLACES - 1));
+    await transaction.store.put(
+      Object.fromEntries([...kept, [key, place]]),
+      REMEMBERED_PLACES_KEY,
+    );
+    await transaction.done;
+  }
+
+  /** Local trip that holds this account's saved copy of a shared room plan. */
+  async function getRoomCopy(roomId: string): Promise<string | undefined> {
+    const db = await database();
+    const copies = await db.get("settings", ROOM_COPIES_KEY);
+    const tripId =
+      typeof copies === "object" && copies !== null
+        ? copies[roomId]
+        : undefined;
+    return typeof tripId === "string" ? tripId : undefined;
+  }
+
+  async function setRoomCopy(roomId: string, tripId: string): Promise<void> {
+    const db = await database();
+    const transaction = db.transaction("settings", "readwrite");
+    const stored = await transaction.store.get(ROOM_COPIES_KEY);
+    const copies = typeof stored === "object" && stored !== null ? stored : {};
+    await transaction.store.put(
+      { ...copies, [roomId]: tripId },
+      ROOM_COPIES_KEY,
+    );
+    await transaction.done;
   }
 
   async function loadTrips(): Promise<Trip[]> {
@@ -391,6 +468,11 @@ export function createAccountStorage(userId: string) {
     validateDocument(document);
     validateDocument({ type: document.blob.type, size: document.blob.size });
     if (
+      document.addedAt !== undefined &&
+      (!Number.isSafeInteger(document.addedAt) || document.addedAt < 0)
+    )
+      throw new Error("Некорректное время загрузки документа.");
+    if (
       document.size !== document.blob.size ||
       document.type !== document.blob.type
     ) {
@@ -456,9 +538,15 @@ export function createAccountStorage(userId: string) {
     await transaction.done;
   }
 
+  /** Newest uploads first; older documents without a time follow by name. */
   async function listDocuments(tripId: string): Promise<StoredDocument[]> {
     const db = await database();
-    return db.getAllFromIndex("documents", "by-trip", tripId);
+    const documents = await db.getAllFromIndex("documents", "by-trip", tripId);
+    return documents.sort(
+      (a, b) =>
+        (b.addedAt ?? 0) - (a.addedAt ?? 0) ||
+        a.name.localeCompare(b.name, "ru"),
+    );
   }
 
   async function getDocument(id: string): Promise<StoredDocument | undefined> {
@@ -482,10 +570,13 @@ export function createAccountStorage(userId: string) {
       await transaction.done.catch(() => undefined);
       throw new Error("Поездка не найдена.");
     }
-    const updated = parseTrip({
-      ...current,
-      events: current.events.filter((event) => event.id !== eventId),
-    });
+    const updated = nextRevision(
+      parseTrip({
+        ...current,
+        events: current.events.filter((event) => event.id !== eventId),
+      }),
+      current,
+    );
     const documents = transaction.objectStore("documents");
     const linked = await documents.index("by-trip").getAll(trip.id);
     await Promise.all([
@@ -793,11 +884,14 @@ export function createAccountStorage(userId: string) {
         },
       };
       if (!updated.eventId && links.length) updated.eventId = links[0];
-      await transaction.objectStore("trips").put(plan.trip);
+      // Only a changed plan gets a new revision; open forms stay valid otherwise.
+      const planChanged = JSON.stringify(plan.trip) !== JSON.stringify(trip);
+      const savedTrip = planChanged ? nextRevision(plan.trip, trip) : trip;
+      if (planChanged) await transaction.objectStore("trips").put(savedTrip);
       await documents.put(updated);
       await transaction.done;
       return {
-        trip: plan.trip,
+        trip: savedTrip,
         document: updated,
         added: plan.added,
         duplicates: plan.duplicates,
@@ -841,6 +935,10 @@ export function createAccountStorage(userId: string) {
   return {
     initializeTrips,
     saveTrip,
+    loadRememberedPlaces,
+    rememberPlace,
+    getRoomCopy,
+    setRoomCopy,
     confirmDocumentPeople,
     mergePeople,
     loadTrips,

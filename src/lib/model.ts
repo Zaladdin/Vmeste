@@ -61,6 +61,8 @@ const tripSchema = z
       .array(z.object({ id, name: z.string().trim().min(1).max(60) }).strict())
       .max(50),
     events: z.array(eventSchema).max(1000),
+    /** Bumped on every stored write; detects saves from an outdated copy. */
+    revision: z.number().int().min(0).optional(),
   })
   .strict()
   .superRefine((trip, ctx) => {
@@ -81,7 +83,9 @@ const tripSchema = z
       fail("Повторяющиеся события");
     for (const event of trip.events) {
       if (event.date < trip.startDate || event.date > trip.endDate)
-        fail("Дата события должна быть в пределах поездки");
+        fail(
+          `Событие «${event.title}» (${formatDate(event.date, { day: "numeric", month: "long", year: "numeric" })}) вне дат поездки. Измените его дату или расширьте поездку.`,
+        );
       if (
         event.memberIds.some(
           (id) => !trip.members.some((member) => member.id === id),
@@ -115,6 +119,8 @@ export type StoredDocument = {
   size: number;
   blob: Blob;
   fingerprint?: string;
+  /** Upload time (ms since epoch); newest documents are listed first. */
+  addedAt?: number;
   eventIds?: string[];
   /** Names explicitly confirmed from this document, including mapped aliases. */
   people?: { name: string; memberId: string }[];
@@ -239,8 +245,9 @@ export function importTrip(raw: string): Trip {
   const memberIds = new Map(
     trip.members.map((member) => [member.id, crypto.randomUUID()]),
   );
+  const { revision: _revision, ...plan } = trip;
   return {
-    ...trip,
+    ...plan,
     id: crypto.randomUUID(),
     members: trip.members.map((m) => ({ ...m, id: memberIds.get(m.id)! })),
     events: trip.events.map((e) => ({
@@ -349,3 +356,25 @@ export const sampleTrip: Trip = {
     },
   ],
 };
+
+/** Stable trip order for lists and the trip picker: by start date, then title. */
+export function sortTrips(trips: readonly Trip[]): Trip[] {
+  return [...trips].sort(
+    (a, b) =>
+      a.startDate.localeCompare(b.startDate) ||
+      a.title.localeCompare(b.title, "ru"),
+  );
+}
+
+/** The trip to open first: ongoing, else the nearest upcoming, else the latest past. */
+export function pickCurrentTrip(
+  trips: readonly Trip[],
+  today: string,
+): Trip | undefined {
+  const sorted = sortTrips(trips);
+  return (
+    sorted.find((trip) => trip.startDate <= today && today <= trip.endDate) ??
+    sorted.find((trip) => trip.startDate > today) ??
+    [...sorted].sort((a, b) => b.endDate.localeCompare(a.endDate))[0]
+  );
+}

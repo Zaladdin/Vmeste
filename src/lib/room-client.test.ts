@@ -21,6 +21,10 @@ import {
   removeRoomMember,
   roomCapabilities,
   rotateRoomInvite,
+  roomAccessLost,
+  RoomClientError,
+  samePlan,
+  setRoomDisplayName,
 } from "./room-client";
 
 const owner = "11111111-1111-4111-8111-111111111111";
@@ -222,5 +226,47 @@ describe("authenticated room client", () => {
     expect(mocks.rpc).toHaveBeenLastCalledWith("delete_trip_room", {
       p_room_id: roomId,
     });
+  });
+});
+
+describe("room plan sharing details", () => {
+  it("does not send the local save counter in a shared snapshot", async () => {
+    respond({ room: room(), invite_code: code });
+    await createRoom(owner, { ...sampleTrip, revision: 7 });
+    const sent = mocks.rpc.mock.calls[0][1].p_trip;
+    expect(sent).not.toHaveProperty("revision");
+  });
+  it("compares plans independent of key order and the local counter", () => {
+    const shared = JSON.parse(JSON.stringify(sampleTrip));
+    const reordered = Object.fromEntries(
+      Object.entries(shared).reverse(),
+    ) as typeof sampleTrip;
+    expect(samePlan({ ...sampleTrip, revision: 3 }, reordered)).toBe(true);
+    expect(samePlan({ ...sampleTrip, title: "Другое" }, shared)).toBe(false);
+  });
+  it("accepts member display names and sets the caller's own name", async () => {
+    const named = room();
+    named.members[1] = { ...named.members[1], display_name: "Анна" } as never;
+    respond(named);
+    const result = await setRoomDisplayName(owner, roomId, "  Анна ");
+    expect(mocks.rpc).toHaveBeenCalledWith("set_trip_room_display_name", {
+      p_room_id: roomId,
+      p_name: "Анна",
+    });
+    expect(result.members[1].display_name).toBe("Анна");
+    await expect(
+      setRoomDisplayName(owner, roomId, "x".repeat(61)),
+    ).rejects.toThrow(RoomClientError);
+  });
+  it("explains a missing names migration", async () => {
+    respond(null, { code: "PGRST202", message: "missing" });
+    await expect(setRoomDisplayName(owner, roomId, "Анна")).rejects.toThrow(
+      /room_member_names/,
+    );
+  });
+  it("treats only lost access, not network errors, as closing the room", () => {
+    expect(roomAccessLost(new RoomClientError("ROOM_FORBIDDEN"))).toBe(true);
+    expect(roomAccessLost(new RoomClientError("ROOM_UNAVAILABLE"))).toBe(false);
+    expect(roomAccessLost(new Error("offline"))).toBe(false);
   });
 });

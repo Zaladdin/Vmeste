@@ -108,6 +108,24 @@ select:focus-visible {
   line-height: 1.3;
   pointer-events: none;
 }
+.member-row .member-name {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.member-row .member-name:hover {
+  border-color: var(--line);
+}
+.member-row .member-name:focus {
+  border-color: #777;
+  background: #fff;
+}
 .app-access .cloud-account input {
   border-color: #d7d3ce;
 }

@@ -20,6 +20,7 @@ const attachmentSchema = z
     size: z.number().int().nonnegative(),
     eventIds: z.array(z.string().min(1).max(100)).max(1000),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    addedAt: z.number().int().nonnegative().optional(),
     data: z.string(),
     result: recognitionResponseSchema.optional(),
     people: z
@@ -75,6 +76,7 @@ export async function createBackup(
         size: doc.size,
         eventIds: linkedEventIds(doc),
         sha256: await digest(bytes),
+        ...(doc.addedAt === undefined ? {} : { addedAt: doc.addedAt }),
         data: encode(bytes),
         ...(doc.people ? { people: doc.people } : {}),
         ...(doc.recognition?.result
@@ -142,6 +144,7 @@ export async function restoreBackup(
       size: doc.size,
       blob: new Blob([bytes], { type: doc.type }),
       fingerprint: doc.sha256,
+      ...(doc.addedAt === undefined ? {} : { addedAt: doc.addedAt }),
       eventIds: links,
       ...(doc.people
         ? {

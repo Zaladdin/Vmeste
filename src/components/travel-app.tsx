@@ -20,21 +20,26 @@ import {
   exportTrip,
   importTrip,
   MAX_PLAN_BYTES,
+  pickCurrentTrip,
+  sortTrips,
   type Trip,
   type TripEvent,
   type StoredDocument,
 } from "@/lib/model";
 import { useAccountStorage } from "./account-storage";
+import { TripConflictError } from "@/lib/storage";
 import { TripEditor, EventEditor, MembersEditor } from "./editors";
 import { Dialog } from "./dialog";
 import { Timeline, Places } from "./timeline";
 import { Documents } from "./documents";
+import { useCloudRecognition } from "./use-cloud-recognition";
 import { Tickets, Accommodation, People } from "./trip-sections";
 import { publicPath } from "@/lib/deployment";
 import { createBackup, restoreBackup } from "@/lib/backup";
 import { AppAccess } from "./app-access";
 import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
+import type { TripRoom } from "@/lib/room-client";
 import { AtlasMap } from "./atlas-map";
 import {
   AtlasHeader,
@@ -59,6 +64,11 @@ const errorText = (error: unknown) =>
   error instanceof Error
     ? error.message
     : "Не удалось сохранить данные. Проверьте доступность хранилища браузера.";
+/** Today's date on this device, YYYY-MM-DD. */
+const localToday = () => new Date().toLocaleDateString("sv-SE");
+const BUSY_RECOGNITION =
+  "Дождитесь завершения распознавания документов, затем сохраните изменения.";
+const BUSY_SAVING = "Дождитесь сохранения предыдущего изменения";
 
 export function TravelApp() {
   return (
@@ -78,6 +88,8 @@ function TravelWorkspace() {
     removeTrip,
     listDocuments,
     removeEvent,
+    getRoomCopy,
+    setRoomCopy,
   } = storage;
   const [trips, setTrips] = useState<Trip[]>([]);
   const [activeId, setActiveId] = useState("");
@@ -98,6 +110,7 @@ function TravelWorkspace() {
   const mutation = useRef(false);
   const activeIdRef = useRef("");
   const recognitionCount = useRef(0);
+  const documentOperation = useRef(false);
   function activate(id: string) {
     activeIdRef.current = id;
     setActiveId(id);
@@ -119,9 +132,10 @@ function TravelWorkspace() {
     initializeTrips()
       .then((items) => {
         if (cancelled) return;
-        setTrips(items);
-        activate(items[0]?.id ?? "");
-        setDate(items[0] ? initialAtlasDay(items[0]) : "");
+        const first = pickCurrentTrip(items, localToday());
+        setTrips(sortTrips(items));
+        activate(first?.id ?? "");
+        setDate(first ? initialAtlasDay(first) : "");
       })
       .catch((e) => {
         if (!cancelled) setError(errorText(e));
@@ -207,26 +221,39 @@ function TravelWorkspace() {
       navigator.serviceWorker.removeEventListener("message", message);
     };
   }, []);
-  async function commit(next: Trip) {
-    if (recognitionCount.current > 0)
-      throw new Error(
-        "Дождитесь завершения распознавания документов, затем сохраните изменения.",
-      );
-    if (mutation.current)
-      throw new Error("Дождитесь сохранения предыдущего изменения");
+  /** One write at a time, never while recognition is applying its results. */
+  async function exclusive<T>(write: () => Promise<T>): Promise<T> {
+    if (recognitionCount.current > 0) throw new Error(BUSY_RECOGNITION);
+    if (mutation.current) throw new Error(BUSY_SAVING);
     mutation.current = true;
     setBusy(true);
     try {
-      await saveTrip(next);
-      setTrips((current) =>
-        current.some((t) => t.id === next.id)
-          ? current.map((t) => (t.id === next.id ? next : t))
-          : [...current, next],
-      );
-      setToast("Изменения сохранены на этом устройстве");
+      return await write();
     } finally {
       mutation.current = false;
       setBusy(false);
+    }
+  }
+  function replaceTrip(saved: Trip) {
+    setTrips((current) =>
+      sortTrips(
+        current.some((t) => t.id === saved.id)
+          ? current.map((t) => (t.id === saved.id ? saved : t))
+          : [...current, saved],
+      ),
+    );
+  }
+  async function commit(next: Trip): Promise<Trip> {
+    try {
+      const saved = await exclusive(() => saveTrip(next));
+      replaceTrip(saved);
+      setToast("Изменения сохранены на этом устройстве");
+      return saved;
+    } catch (error) {
+      // Another tab saved first: show its version so the edit is redone on fresh data.
+      if (error instanceof TripConflictError)
+        setTrips(sortTrips(await loadTrips()));
+      throw error;
     }
   }
   function selectTrip(next: Trip) {
@@ -265,10 +292,8 @@ function TravelWorkspace() {
   }
   async function deleteEvent(id: string) {
     if (!trip) return;
-    const updated = await removeEvent(trip, id);
-    setTrips((current) =>
-      current.map((t) => (t.id === updated.id ? updated : t)),
-    );
+    const updated = await exclusive(() => removeEvent(trip, id));
+    replaceTrip(updated);
     await refreshDocuments();
     setToast("Событие удалено, документы остались в поездке");
   }
@@ -328,7 +353,7 @@ function TravelWorkspace() {
     setBusy(true);
     try {
       const restored = await restoreBackup(file, storage);
-      setTrips((current) => [...current, restored]);
+      setTrips((current) => sortTrips([...current, restored]));
       selectTrip(restored);
       setToast("Поездка и документы восстановлены отдельной копией.");
     } catch (e) {
@@ -341,31 +366,62 @@ function TravelWorkspace() {
   }
   async function deleteTrip() {
     if (!trip) return;
-    setBusy(true);
     try {
-      await removeTrip(trip.id);
+      await exclusive(() => removeTrip(trip.id));
       const rest = trips.filter((t) => t.id !== trip.id);
       setTrips((current) => current.filter((item) => item.id !== trip.id));
       if (activeIdRef.current === trip.id) {
-        activate(rest[0]?.id ?? "");
-        setDate(rest[0] ? initialAtlasDay(rest[0]) : "");
+        const next = pickCurrentTrip(rest, localToday());
+        activate(next?.id ?? "");
+        setDate(next ? initialAtlasDay(next) : "");
       }
       setEditor(null);
       setToast("Поездка и её документы удалены с устройства");
     } catch (e) {
       setError(errorText(e));
-    } finally {
-      setBusy(false);
     }
+  }
+  /** Keep one own copy per shared room; saving again refreshes that copy. */
+  async function saveRoomCopy(room: TripRoom): Promise<string> {
+    const copyId = await getRoomCopy(room.id);
+    const existing = trips.find((item) => item.id === copyId);
+    const { revision: _shared, ...plan } = room.trip;
+    const copy: Trip = existing
+      ? { ...plan, id: existing.id, revision: existing.revision }
+      : { ...plan, id: crypto.randomUUID() };
+    const saved = await commit(copy);
+    await setRoomCopy(room.id, saved.id);
+    return existing
+      ? `Ваша копия «${saved.title}» обновлена по общему плану.`
+      : `План «${saved.title}» сохранён в ваши поездки: он доступен на карте и без интернета.`;
   }
   function showDocuments(eventId?: string) {
     setDocEvent(eventId);
     setTab("documents");
   }
+  const queue = useCloudRecognition({
+    documents,
+    userId: account.session?.user.id,
+    storage,
+    operation: documentOperation,
+    saving: mutation,
+    callbacks: {
+      onRefresh: refreshDocuments,
+      onImported: recognitionImported,
+      onProcessing: recognitionProcessing,
+      onNotice: (message, needsReview) =>
+        setToast(
+          needsReview
+            ? "Документ распознан, но нужна проверка: откройте «Документы» → «Уточнить»."
+            : message || "Документ распознан, события добавлены в план.",
+        ),
+    },
+  });
   const days = trip ? daysOfTrip(trip.startDate, trip.endDate) : [];
   const selectedDate = days.includes(date) ? date : (trip?.startDate ?? "");
 
   function navigate(next: Tab) {
+    setError("");
     setTab(next);
     setEditor(null);
     setPanelExpanded(false);
@@ -535,7 +591,7 @@ function TravelWorkspace() {
                 trip={trip}
                 documents={documents}
                 onPeopleApplied={async () => {
-                  setTrips(await loadTrips());
+                  setTrips(sortTrips(await loadTrips()));
                   await refreshDocuments();
                 }}
                 onEditMembers={() => setEditor({ type: "members" })}
@@ -552,6 +608,9 @@ function TravelWorkspace() {
                 onRefresh={refreshDocuments}
                 onImported={recognitionImported}
                 onProcessing={recognitionProcessing}
+                operation={documentOperation}
+                queueBusy={queue.applying}
+                queueError={queue.queueError}
                 onPlan={(eventId) => {
                   const item = trip.events.find(
                     (event) => event.id === eventId,
@@ -644,6 +703,7 @@ function TravelWorkspace() {
             trip={trip}
             open
             onToggle={(open) => setRoomsOpen(open)}
+            onSaveCopy={saveRoomCopy}
           />
         </Dialog>
       ) : null}
@@ -788,7 +848,9 @@ function TravelWorkspace() {
       ) : editor?.type === "members" && trip ? (
         <MembersEditor
           trip={trip}
-          onSave={commit}
+          onSave={async (next) => {
+            await commit(next);
+          }}
           onClose={() => setEditor(null)}
         />
       ) : editor?.type === "delete" && trip ? (

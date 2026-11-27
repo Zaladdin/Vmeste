@@ -1,24 +1,32 @@
 "use client";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 export function Dialog({
   title,
   onClose,
   children,
   wide = false,
+  dirty = false,
 }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
   wide?: boolean;
+  /** Unsaved input: ignore backdrop taps and confirm before closing. */
+  dirty?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();
   }, []);
+  function requestClose() {
+    if (dirty) setConfirming(true);
+    else onClose();
+  }
   return (
     <dialog
       ref={ref}
@@ -26,20 +34,19 @@ export function Dialog({
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        requestClose();
       }}
       aria-labelledby={titleId}
       onClick={(event) => {
-        if (event.target === ref.current) {
-          const rect = ref.current!.getBoundingClientRect();
-          if (
-            event.clientX < rect.left ||
-            event.clientX > rect.right ||
-            event.clientY < rect.top ||
-            event.clientY > rect.bottom
-          )
-            onClose();
-        }
+        if (dirty || event.target !== ref.current) return;
+        const rect = ref.current!.getBoundingClientRect();
+        if (
+          event.clientX < rect.left ||
+          event.clientX > rect.right ||
+          event.clientY < rect.top ||
+          event.clientY > rect.bottom
+        )
+          onClose();
       }}
     >
       <div className="dialog-heading">
@@ -47,12 +54,28 @@ export function Dialog({
         <button
           type="button"
           className="icon-button"
-          onClick={onClose}
+          onClick={requestClose}
           aria-label="Закрыть"
         >
           <X size={20} />
         </button>
       </div>
+      {confirming ? (
+        <div className="confirm-inline" role="alert">
+          <p>Закрыть без сохранения? Введённые данные пропадут.</p>
+          <button type="button" className="button danger" onClick={onClose}>
+            Закрыть
+          </button>
+          <button
+            type="button"
+            className="button secondary"
+            autoFocus
+            onClick={() => setConfirming(false)}
+          >
+            Продолжить
+          </button>
+        </div>
+      ) : null}
       {children}
     </dialog>
   );

@@ -42,6 +42,8 @@ export function TripEditor({
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [startDate, setStartDate] = useState(item?.startDate ?? "");
   async function submit(submitEvent: FormEvent<HTMLFormElement>) {
     submitEvent.preventDefault();
     const form = new FormData(submitEvent.currentTarget);
@@ -58,6 +60,7 @@ export function TripEditor({
           timeZone: form.get("timeZone"),
           members: item?.members ?? [{ id: crypto.randomUUID(), name: "Вы" }],
           events: item?.events ?? [],
+          ...(item?.revision === undefined ? {} : { revision: item.revision }),
         }),
       );
       onClose();
@@ -71,8 +74,9 @@ export function TripEditor({
     <Dialog
       title={item ? "Настройки поездки" : "Новая поездка"}
       onClose={onClose}
+      dirty={dirty}
     >
-      <form onSubmit={submit} className="editor">
+      <form onSubmit={submit} onInput={() => setDirty(true)} className="editor">
         <p className="muted">
           {item
             ? "Название, направление и даты вашего путешествия."
@@ -103,6 +107,7 @@ export function TripEditor({
               type="date"
               name="startDate"
               defaultValue={item?.startDate}
+              onChange={(event) => setStartDate(event.target.value)}
               required
             />
           </Field>
@@ -111,6 +116,7 @@ export function TripEditor({
               type="date"
               name="endDate"
               defaultValue={item?.endDate}
+              min={startDate || undefined}
               required
             />
           </Field>
@@ -172,6 +178,7 @@ export function EventEditor({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [dirty, setDirty] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -218,8 +225,9 @@ export function EventEditor({
       title={item ? "Редактировать событие" : "Добавить событие"}
       onClose={onClose}
       wide
+      dirty={dirty}
     >
-      <form onSubmit={submit} className="editor">
+      <form onSubmit={submit} onInput={() => setDirty(true)} className="editor">
         <div className="form-grid">
           <Field label="Тип события">
             <select
@@ -398,14 +406,27 @@ export function MembersEditor({
       setName("");
     }
   }
+  const dirty =
+    name.trim() !== "" ||
+    JSON.stringify(members) !== JSON.stringify(trip.members);
+  function rename(id: string, value: string) {
+    setMembers((current) =>
+      current.map((m) => (m.id === id ? { ...m, name: value } : m)),
+    );
+  }
   async function save() {
+    if (members.some((m) => !m.name.trim())) {
+      setError("Укажите имя каждого участника или уберите пустую строку.");
+      return;
+    }
     setBusy(true);
+    setError("");
     try {
       const ids = new Set(members.map((m) => m.id));
       await onSave(
         parseTrip({
           ...trip,
-          members,
+          members: members.map((m) => ({ ...m, name: m.name.trim() })),
           events: trip.events.map((e) => ({
             ...e,
             memberIds: e.memberIds.filter((id) => ids.has(id)),
@@ -419,21 +440,28 @@ export function MembersEditor({
     }
   }
   return (
-    <Dialog title="Участники поездки" onClose={onClose}>
+    <Dialog title="Участники поездки" onClose={onClose} dirty={dirty}>
       <p className="muted">
-        Добавьте имена, чтобы отмечать участников событий. Список хранится
-        здесь; приглашения и совместный доступ ещё не подключены.
+        Добавьте имена, чтобы отмечать участников событий. Имя можно исправить
+        прямо в списке — отметки в событиях сохранятся. Пригласить людей в общий
+        план можно через «Комнаты и приглашения».
       </p>
       <div className="member-list">
         {members.map((member, index) => (
           <div className="member-row" key={member.id}>
-            <span className={`avatar avatar-${index % 3}`}>
-              {member.name[0].toUpperCase()}
+            <span className={`avatar avatar-${index % 3}`} aria-hidden="true">
+              {(member.name.trim()[0] ?? "?").toUpperCase()}
             </span>
-            <span>{member.name}</span>
+            <input
+              className="member-name"
+              aria-label={`Имя участника ${index + 1}`}
+              value={member.name}
+              maxLength={60}
+              onChange={(e) => rename(member.id, e.target.value)}
+            />
             <button
               className="icon-button"
-              aria-label={`Убрать ${member.name}`}
+              aria-label={`Убрать ${member.name || "участника"}`}
               onClick={() =>
                 setMembers(members.filter((m) => m.id !== member.id))
               }

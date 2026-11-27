@@ -7,9 +7,12 @@ import {
   createPlaceLookup,
   mapLabelLayout,
   mapPlacesForDay,
+  parseRememberedPlaces,
+  placeKey,
   type MapSearchResult,
 } from "@/lib/atlas-map";
 import type { Trip } from "@/lib/model";
+import { useAccountStorage } from "./account-storage";
 import "leaflet/dist/leaflet.css";
 import "./atlas-map.css";
 
@@ -58,9 +61,35 @@ export function AtlasMap({
     error: "",
     candidates: new Map(),
   });
+  const { loadRememberedPlaces, rememberPlace } = useAccountStorage();
   const [chosen, setChosen] = useState(
     () => new Map<string, MapSearchResult>(),
   );
+  // Points confirmed earlier show up at once, without a new address search.
+  useEffect(() => {
+    let active = true;
+    loadRememberedPlaces()
+      .then((stored) => {
+        if (!active) return;
+        const remembered = parseRememberedPlaces(stored);
+        setChosen((current) => new Map([...remembered, ...current]));
+      })
+      .catch(() => {
+        /* The map still works; places can be searched again. */
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadRememberedPlaces]);
+  /** Show a point; remember it for later only when the user picked it. */
+  function choose(query: string, place: MapSearchResult, remember: boolean) {
+    const key = placeKey(query);
+    setChosen((previous) => new Map(previous).set(key, place));
+    if (remember)
+      void rememberPlace(key, place).catch(() => {
+        /* Kept for this session only. */
+      });
+  }
   const selection = useMemo(() => mapPlacesForDay(trip, date), [trip, date]);
   const key = JSON.stringify([
     trip.id,
@@ -71,7 +100,8 @@ export function AtlasMap({
   const located = useMemo(
     () =>
       selection.places.flatMap((place, index) => {
-        const coordinate = place.coordinate ?? chosen.get(place.query);
+        const coordinate =
+          place.coordinate ?? chosen.get(placeKey(place.query));
         return coordinate
           ? [{ ...place, ...coordinate, number: index + 1 }]
           : [];
@@ -291,14 +321,11 @@ export function AtlasMap({
     setSearch({ key, busy: true, attempted: true, error: "", candidates });
     try {
       for (const place of selection.places) {
-        if (place.coordinate) continue;
+        if (place.coordinate || chosen.has(placeKey(place.query))) continue;
         const results = await lookup.search(place.query, controller.signal);
         if (controller.signal.aborted) return;
         candidates.set(place.query, results);
-        if (results.length === 1)
-          setChosen((previous) =>
-            new Map(previous).set(place.query, results[0]),
-          );
+        if (results.length === 1) choose(place.query, results[0], false);
         setSearch({
           key,
           busy: true,
@@ -404,7 +431,8 @@ export function AtlasMap({
               <ul>
                 {selection.places.map((place) => {
                   const options = currentSearch?.candidates.get(place.query);
-                  const resolved = place.coordinate || chosen.has(place.query);
+                  const resolved =
+                    place.coordinate || chosen.has(placeKey(place.query));
                   return (
                     <li key={place.query}>
                       <strong>{place.title}</strong>
@@ -421,11 +449,7 @@ export function AtlasMap({
                             <button
                               type="button"
                               key={`${option.lat}:${option.lon}`}
-                              onClick={() =>
-                                setChosen((previous) =>
-                                  new Map(previous).set(place.query, option),
-                                )
-                              }
+                              onClick={() => choose(place.query, option, true)}
                             >
                               {option.label}
                             </button>

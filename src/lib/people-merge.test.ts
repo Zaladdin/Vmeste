@@ -18,7 +18,7 @@ async function fixture() {
       { ...sampleTrip.events[0], memberIds: ["duplicate", "keep", "other"] },
     ],
   };
-  await storage.saveTrip(trip);
+  const savedTrip = await storage.saveTrip(trip);
   const bytes = new Uint8Array([0, 255, 4, 120]);
   const blob = new Blob([bytes], { type: "application/pdf" });
   const document: StoredDocument = {
@@ -41,7 +41,7 @@ async function fixture() {
     },
   };
   await storage.saveDocument(document);
-  return { ownerId, storage, trip, document, bytes };
+  return { ownerId, storage, trip: savedTrip, document, bytes };
 }
 
 describe("explicit duplicate people merge", () => {
@@ -137,18 +137,19 @@ describe("explicit duplicate people merge", () => {
   });
   it("does not merge abbreviated or different names even when explicitly requested", async () => {
     const { storage, trip } = await fixture();
+    let current = trip;
     for (const name of ["A. Ivanova", "Anna", "Anna Ivanoff"]) {
-      const changed = {
-        ...trip,
-        members: trip.members.map((member) =>
+      const changed = await storage.saveTrip({
+        ...current,
+        members: current.members.map((member) =>
           member.id === "duplicate" ? { ...member, name } : member,
         ),
-      };
-      await storage.saveTrip(changed);
+      });
       await expect(
         storage.mergePeople(trip.id, "keep", ["duplicate"]),
       ).rejects.toThrow();
       expect((await storage.loadTrips())[0]).toEqual(changed);
+      current = changed;
     }
   });
   it("rolls back all document rewrites if a later document write fails", async () => {

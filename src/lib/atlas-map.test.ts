@@ -6,6 +6,8 @@ import {
   mapLabelLayout,
   parseMapCoordinate,
   parsePhotonResults,
+  parseRememberedPlaces,
+  placeKey,
 } from "./atlas-map";
 
 const event = (patch: Partial<TripEvent>): TripEvent => ({
@@ -229,5 +231,24 @@ describe("bounded explicit geocoding", () => {
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
     expect(lookup.peek("Galata Tower")).toBeUndefined();
+  });
+});
+
+describe("remembered map points", () => {
+  it("keys addresses regardless of spacing and case", () => {
+    expect(placeKey("  Sultanahmet   Meydanı ")).toBe(
+      placeKey("sultanahmet meydanı"),
+    );
+  });
+  it("keeps only valid stored points", () => {
+    const places = parseRememberedPlaces({
+      good: { lat: 41.0, lon: 28.97, label: "Стамбул" },
+      badLat: { lat: 120, lon: 0, label: "x" },
+      badLabel: { lat: 1, lon: 1, label: 5 },
+      notObject: "x",
+    });
+    expect([...places.keys()]).toEqual(["good"]);
+    expect(parseRememberedPlaces(null).size).toBe(0);
+    expect(parseRememberedPlaces([1, 2]).size).toBe(0);
   });
 });

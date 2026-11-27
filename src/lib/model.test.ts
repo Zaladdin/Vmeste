@@ -9,6 +9,9 @@ import {
   validateDocument,
   sampleTrip,
   eventsForDay,
+  sortTrips,
+  pickCurrentTrip,
+  type Trip,
 } from "./model";
 
 describe("trip data", () => {
@@ -159,5 +162,42 @@ describe("trip data", () => {
     expect(() =>
       validateDocument({ type: "application/pdf", size: 200 }),
     ).not.toThrow();
+  });
+});
+
+describe("trip order and current trip", () => {
+  const trip = (id: string, startDate: string, endDate: string) =>
+    ({ ...sampleTrip, id, title: id, startDate, endDate, events: [] }) as Trip;
+  const past = trip("past", "2026-01-10", "2026-01-15");
+  const ongoing = trip("ongoing", "2026-11-20", "2026-12-02");
+  const soon = trip("soon", "2027-02-01", "2027-02-05");
+  const later = trip("later", "2027-06-01", "2027-06-05");
+
+  it("sorts trips by start date regardless of insertion order", () => {
+    expect(sortTrips([later, past, soon]).map((t) => t.id)).toEqual([
+      "past",
+      "soon",
+      "later",
+    ]);
+  });
+  it("opens the ongoing trip first", () => {
+    expect(
+      pickCurrentTrip([past, later, ongoing, soon], "2026-11-27")?.id,
+    ).toBe("ongoing");
+  });
+  it("falls back to the nearest upcoming trip, then the latest past one", () => {
+    expect(pickCurrentTrip([later, past, soon], "2026-11-27")?.id).toBe("soon");
+    expect(
+      pickCurrentTrip(
+        [past, trip("old", "2025-03-01", "2025-03-04")],
+        "2026-11-27",
+      )?.id,
+    ).toBe("past");
+    expect(pickCurrentTrip([], "2026-11-27")).toBeUndefined();
+  });
+  it("names the event outside the trip dates", () => {
+    expect(() =>
+      parseTrip({ ...sampleTrip, endDate: sampleTrip.startDate }),
+    ).toThrow(/вне дат поездки/);
   });
 });

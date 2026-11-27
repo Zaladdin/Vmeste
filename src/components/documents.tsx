@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   Upload,
   FileText,
   ArrowUpRight,
+  Eye,
   Trash2,
   Paperclip,
   ScanLine,
@@ -19,11 +20,7 @@ import {
 } from "@/lib/model";
 import { useAccountStorage } from "./account-storage";
 import { fileFingerprint, recognizeFile } from "@/lib/recognition-client";
-import {
-  recognitionResponseSchema,
-  type BookingDraft,
-  type ImportOptions,
-} from "@/lib/recognition";
+import { type BookingDraft, type ImportOptions } from "@/lib/recognition";
 import { RecognitionReview } from "./recognition-review";
 import { RecognitionBudget, useRecognitionBudget } from "./recognition-budget";
 import { STATIC_HOSTING } from "@/lib/deployment";
@@ -32,7 +29,6 @@ import { CloudWorkerStatus } from "./cloud-worker-status";
 import {
   CLOUD_CONFIGURED,
   enqueueCloudDocument,
-  readCloudJobs,
   cloudFailureMessage,
   stopCloudJob,
 } from "@/lib/cloud-client";
@@ -50,6 +46,9 @@ export function Documents({
   onImported,
   onProcessing,
   onPlan,
+  operation,
+  queueBusy,
+  queueError,
 }: {
   trip: Trip;
   documents: StoredDocument[];
@@ -58,6 +57,10 @@ export function Documents({
   onImported: (trip: Trip) => void;
   onProcessing: (processing: boolean) => void;
   onPlan: (eventId?: string) => void;
+  /** Shared with background queue polling: one document action at a time. */
+  operation: RefObject<boolean>;
+  queueBusy: boolean;
+  queueError: string;
 }) {
   const {
     getDocument,
@@ -71,7 +74,9 @@ export function Documents({
   } = useAccountStorage();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState(false);
+  const busy = working || queueBusy;
+  const setBusy = setWorking;
   const [link, setLink] = useState(eventId ?? "");
   const [confirm, setConfirm] = useState<string | null>(null);
   const [autoRecognize, setAutoRecognize] = useState(
@@ -80,142 +85,11 @@ export function Documents({
   const [phase, setPhase] = useState("");
   const [notice, setNotice] = useState("");
   const [review, setReview] = useState<StoredDocument | null>(null);
-  const operation = useRef(false);
   const budget = useRecognitionBudget();
   const cloud = useCloudAccount();
   const cloudUserId = cloud.session?.user.id;
   const cloudEnabled = Boolean(cloudUserId);
   const recognitionAvailable = !STATIC_HOSTING || cloudEnabled;
-  const [cloudError, setCloudError] = useState("");
-  const callbacks = useRef({ onRefresh, onImported, onProcessing });
-  useEffect(() => {
-    callbacks.current = { onRefresh, onImported, onProcessing };
-  });
-  const pendingKey = documents
-    .filter(
-      (doc) =>
-        doc.recognition?.cloudJobId &&
-        doc.recognition.cloudUserId === cloudUserId &&
-        ["queued", "processing"].includes(doc.recognition.status),
-    )
-    .map(
-      (doc) =>
-        `${doc.id}:${doc.recognition?.cloudJobId}:${doc.recognition?.status}`,
-    )
-    .join("|");
-  useEffect(() => {
-    if (!cloudUserId || !pendingKey) return;
-    let active = true,
-      polling = false;
-    async function poll() {
-      if (polling || !navigator.onLine) return;
-      polling = true;
-      try {
-        const pending = documents.filter(
-          (doc) =>
-            doc.recognition?.cloudJobId &&
-            doc.recognition.cloudUserId === cloudUserId &&
-            ["queued", "processing"].includes(doc.recognition.status),
-        );
-        for (let offset = 0; offset < pending.length; offset += 100) {
-          const batch = pending.slice(offset, offset + 100);
-          const jobs = await readCloudJobs(
-            batch.map((doc) => doc.recognition!.cloudJobId!),
-            cloudUserId!,
-          );
-          if (!active) return;
-          setCloudError("");
-          for (const job of jobs) {
-            if (!active || operation.current) break;
-            const doc = await getDocument(job.document_id);
-            if (!active) return;
-            const recognition = doc?.recognition;
-            if (
-              !doc ||
-              !recognition ||
-              recognition.cloudUserId !== cloudUserId ||
-              recognition.cloudJobId !== job.id ||
-              recognition.attemptId !== job.attempt_id ||
-              doc.tripId !== job.trip_id ||
-              !["queued", "processing"].includes(recognition.status)
-            )
-              continue;
-            if (job.status === "completed") {
-              operation.current = true;
-              setBusy(true);
-              callbacks.current.onProcessing(true);
-              try {
-                const parsed = recognitionResponseSchema.safeParse(job.result);
-                if (!parsed.success) {
-                  await updateCloudRecognition(
-                    doc.id,
-                    job.attempt_id,
-                    job.id,
-                    "failed",
-                    "Не удалось проверить результат. Документ сохранён; повторите распознавание.",
-                  );
-                } else {
-                  const applied = await applyRecognition(
-                    doc.id,
-                    job.attempt_id,
-                    parsed.data,
-                    {},
-                    { jobId: job.id, userId: cloudUserId! },
-                  );
-                  if (active) {
-                    callbacks.current.onImported(applied.trip);
-                    setNotice(applied.document.recognition?.message ?? "");
-                    if (applied.document.recognition?.status === "needs_review")
-                      setReview(applied.document);
-                  }
-                }
-                if (active) await callbacks.current.onRefresh();
-              } finally {
-                operation.current = false;
-                setBusy(false);
-                callbacks.current.onProcessing(false);
-              }
-            } else if (job.status === "failed") {
-              const failure = cloudFailureMessage(job.error);
-              await updateCloudRecognition(
-                doc.id,
-                job.attempt_id,
-                job.id,
-                "failed",
-                failure,
-              );
-              if (active) await callbacks.current.onRefresh();
-            } else if (recognition.status !== job.status) {
-              await updateCloudRecognition(
-                doc.id,
-                job.attempt_id,
-                job.id,
-                job.status,
-              );
-              if (active) await callbacks.current.onRefresh();
-            }
-          }
-        }
-      } catch {
-        if (active)
-          setCloudError(
-            "Не удалось обновить очередь. Задание сохранено; проверка продолжится при подключении.",
-          );
-      } finally {
-        polling = false;
-      }
-    }
-    void poll();
-    const timer = setInterval(() => void poll(), 5000);
-    const online = () => void poll();
-    window.addEventListener("online", online);
-    return () => {
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener("online", online);
-    };
-    // Bindings are persisted. Restart polling when the current account or queue changes.
-  }, [cloudUserId, pendingKey]);
   const [provider, setProvider] = useState<"codex" | "openai" | null>(null);
   useEffect(() => {
     if (STATIC_HOSTING || !navigator.onLine) return;
@@ -238,14 +112,39 @@ export function Documents({
     e instanceof Error
       ? e.message
       : "Не удалось обработать документ. Попробуйте ещё раз.";
-  async function upload(file?: File) {
-    if (!file || operation.current) return;
+  /** Upload files one after another; a failed file does not stop the rest. */
+  async function upload(files: File[]) {
+    if (!files.length || operation.current) return;
     operation.current = true;
     setBusy(true);
     setError("");
     setNotice("");
-    setPhase("Сохраняем документ…");
+    const failures: string[] = [];
     try {
+      for (const [index, file] of files.entries()) {
+        const counter =
+          files.length > 1 ? ` (${index + 1} из ${files.length})` : "";
+        setPhase(`Сохраняем документ${counter}…`);
+        try {
+          await uploadOne(file);
+        } catch (e) {
+          failures.push(`${file.name}: ${message(e)}`);
+        }
+      }
+      if (failures.length) setError(failures.join(" · "));
+      if (files.length > 1 && failures.length < files.length)
+        setNotice(
+          `Загружено документов: ${files.length - failures.length} из ${files.length}.`,
+        );
+    } finally {
+      setBusy(false);
+      operation.current = false;
+      setPhase("");
+      if (input.current) input.current.value = "";
+    }
+  }
+  async function uploadOne(file: File) {
+    {
       validateDocument(file);
       const saved = await saveUploadedDocument({
         id: crypto.randomUUID(),
@@ -256,6 +155,7 @@ export function Documents({
         size: file.size,
         blob: file,
         fingerprint: await fileFingerprint(file),
+        addedAt: Date.now(),
       });
       await onRefresh();
       if (
@@ -290,13 +190,6 @@ export function Documents({
               ? "Документ сохранён на этом устройстве. Добавьте событие в план вручную."
               : "Документ сохранён. Распознать его можно позже.",
         );
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusy(false);
-      operation.current = false;
-      setPhase("");
-      if (input.current) input.current.value = "";
     }
   }
   async function processRecognition(id: string) {
@@ -495,18 +388,27 @@ export function Documents({
       onProcessing(false);
     }
   }
-  async function open(id: string) {
+  async function open(id: string, mode: "view" | "download") {
     setError("");
+    // Open the tab synchronously so the click still counts as a user gesture.
+    const viewer = mode === "view" ? window.open("", "_blank") : null;
     try {
       const doc = await getDocument(id);
       if (!doc) throw new Error("Документ не найден на этом устройстве");
       const url = URL.createObjectURL(doc.blob);
+      if (viewer) {
+        // Not revoked: the viewer tab may reload or save the file later; the
+        // address is released when this page closes.
+        viewer.location.href = url;
+        return;
+      }
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = doc.name;
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
+      viewer?.close();
       setError(message(e));
     }
   }
@@ -550,14 +452,14 @@ export function Documents({
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
-          if (!busy) void upload(e.dataTransfer.files[0]);
+          if (!busy) void upload([...e.dataTransfer.files]);
         }}
       >
         <span className="upload-icon">
           <Upload size={26} strokeWidth={1.5} />
         </span>
         <h3>Добавьте билет или бронь отеля</h3>
-        <p>PDF, JPG, PNG или WebP · до 20 МБ</p>
+        <p>PDF, JPG, PNG или WebP · до 20 МБ · можно несколько файлов</p>
         {recognitionAvailable ? (
           <label className="recognition-check">
             <input
@@ -590,14 +492,15 @@ export function Documents({
           disabled={busy}
         >
           <PlusIcon />
-          {busy ? phase || "Сохраняем…" : "Выбрать файл"}
+          {busy ? phase || "Сохраняем…" : "Выбрать файлы"}
         </button>
         <input
           ref={input}
           type="file"
           accept="application/pdf,image/jpeg,image/png,image/webp"
+          multiple
           hidden
-          onChange={(e) => void upload(e.target.files?.[0])}
+          onChange={(e) => void upload([...(e.target.files ?? [])])}
         />
         <small>
           {cloudEnabled
@@ -631,9 +534,9 @@ export function Documents({
           {error}
         </p>
       ) : null}
-      {cloudError ? (
+      {queueError ? (
         <p role="status" className="muted">
-          {cloudError}
+          {queueError}
         </p>
       ) : null}
       <div className="documents-list">
@@ -749,7 +652,15 @@ export function Documents({
               </div>
               <button
                 className="button secondary"
-                onClick={() => void open(doc.id)}
+                onClick={() => void open(doc.id, "view")}
+                aria-label={`Открыть ${doc.name}`}
+              >
+                <Eye size={15} />
+                Открыть
+              </button>
+              <button
+                className="button secondary"
+                onClick={() => void open(doc.id, "download")}
                 aria-label={`Скачать ${doc.name}`}
               >
                 Скачать

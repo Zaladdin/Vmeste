@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Users, Plus, RefreshCw, LogIn, ShieldCheck } from "lucide-react";
+import {
+  Users,
+  Plus,
+  RefreshCw,
+  LogIn,
+  ShieldCheck,
+  Download,
+  WifiOff,
+} from "lucide-react";
 import type { Trip } from "@/lib/model";
 import { formatDate, eventKinds, instantOf } from "@/lib/model";
 import {
@@ -16,6 +24,9 @@ import {
   leaveRoom,
   removeRoomMember,
   deleteRoom,
+  setRoomDisplayName,
+  roomAccessLost,
+  samePlan,
   type RoomSummary,
   type TripRoom,
 } from "@/lib/room-client";
@@ -24,16 +35,48 @@ import { CopyValue } from "./copy-value";
 import { RoomConfirmation } from "./room-confirmation";
 import "./rooms.css";
 
+const SEEN_KEY = "vmeste-room-seen";
+/** Room revisions this browser has already shown, to badge updated rooms. */
+function readSeen(userId: string): Record<string, number> {
+  try {
+    const value: unknown = JSON.parse(
+      localStorage.getItem(`${SEEN_KEY}:${userId}`) ?? "{}",
+    );
+    return typeof value === "object" && value !== null
+      ? (value as Record<string, number>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+function markSeen(userId: string, roomId: string, revision: number) {
+  try {
+    localStorage.setItem(
+      `${SEEN_KEY}:${userId}`,
+      JSON.stringify({ ...readSeen(userId), [roomId]: revision }),
+    );
+  } catch {
+    /* Badges are a convenience only. */
+  }
+}
+const failureText = (failure: unknown) =>
+  failure instanceof Error
+    ? failure.message
+    : "Не удалось выполнить действие. Попробуйте ещё раз.";
+
 export function RoomsHub({
   userId,
   trip,
   open,
   onToggle,
+  onSaveCopy,
 }: {
   userId: string;
   trip?: Trip;
   open: boolean;
   onToggle: (open: boolean) => void;
+  /** Save the shared plan as (or into) this account's own trip. */
+  onSaveCopy?: (room: TripRoom) => Promise<string>;
 }) {
   const [available, setAvailable] = useState<boolean | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
@@ -45,6 +88,10 @@ export function RoomsHub({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [retry, setRetry] = useState(0);
+  const [roomWarning, setRoomWarning] = useState("");
+  const [joinName, setJoinName] = useState("");
+  const [myName, setMyName] = useState<string | null>(null);
+  const [seen, setSeen] = useState<Record<string, number>>({});
   const [confirmation, setConfirmation] = useState<
     | { kind: "delete"; roomId: string }
     | { kind: "remove"; roomId: string; userId: string }
@@ -60,6 +107,7 @@ export function RoomsHub({
     let active = true;
     setAvailable(null);
     setRooms([]);
+    setSeen(readSeen(userId));
     (async () => {
       try {
         const ready = await roomCapabilities(userId);
@@ -97,16 +145,22 @@ export function RoomsHub({
       pending = true;
       try {
         const latest = await readRoom(userId, roomId!);
-        if (active)
-          setRoom((current) => (current?.id === latest.id ? latest : current));
-      } catch {
         if (active) {
+          setRoomWarning("");
+          setRoom((current) => (current?.id === latest.id ? latest : current));
+        }
+      } catch (failure) {
+        if (!active) return;
+        if (roomAccessLost(failure)) {
           setRoom(null);
           setInvite("");
           setLinks({});
           setRooms([]);
-          setError(
-            "Не удалось подтвердить доступ к комнате. Обновите список и откройте её снова.",
+          setError(failureText(failure));
+        } else {
+          // A brief network drop must not close the room or lose the invite.
+          setRoomWarning(
+            "Нет связи с комнатой — показана последняя загруженная версия.",
           );
         }
       } finally {
@@ -146,15 +200,16 @@ export function RoomsHub({
       }
     } catch (failure) {
       if (alive.current && version === operation.current) {
-        setRoom(null);
-        setInvite("");
-        setLinks({});
-        setRooms([]);
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : "Не удалось выполнить действие. Попробуйте ещё раз.",
-        );
+        if (roomAccessLost(failure)) {
+          setRoom(null);
+          setInvite("");
+          setLinks({});
+          setRooms([]);
+          setError(failureText(failure));
+        } else if (room) {
+          // Keep the open room, chosen links and invite; explain inside it.
+          setRoomWarning(failureText(failure));
+        } else setError(failureText(failure));
       }
     } finally {
       if (alive.current && version === operation.current) setBusy(false);
@@ -162,12 +217,21 @@ export function RoomsHub({
   }
   function showRoom(value: TripRoom) {
     setConfirmation(null);
+    setRoomWarning("");
+    // The invite stays visible while the same room is refreshed or edited.
+    if (room?.id !== value.id) {
+      setInvite("");
+      setMyName(null);
+    }
     setRoom(value);
     setLinks({});
-    setInvite("");
+    markSeen(userId, value.id, value.revision);
+    setSeen(readSeen(userId));
   }
   function closeRoom() {
     setConfirmation(null);
+    setRoomWarning("");
+    setMyName(null);
     operation.current++;
     setRoom(null);
     setLinks({});
@@ -175,6 +239,23 @@ export function RoomsHub({
     setBusy(false);
   }
   const owner = room?.owner_id === userId;
+  const me = room?.members.find((member) => member.user_id === userId);
+  const nameDraft = myName ?? me?.display_name ?? "";
+  const unpublished = Boolean(
+    owner && room && trip?.id === room.trip.id && !samePlan(trip, room.trip),
+  );
+  function memberLabel(member: TripRoom["members"][number]) {
+    const person = room?.trip.members.find(
+      (item) =>
+        item.id ===
+        room?.links.find((link) => link.user_id === member.user_id)?.person_id,
+    );
+    return (
+      member.display_name ??
+      person?.name ??
+      (member.user_id === room?.owner_id ? "Организатор" : "Участник")
+    );
+  }
   function cancelConfirmation() {
     setConfirmation(null);
     confirmationTrigger.current?.focus();
@@ -220,10 +301,27 @@ export function RoomsHub({
               onSubmit={(event) => {
                 event.preventDefault();
                 void run(
-                  () => joinRoom(userId, joinCode),
+                  async () => {
+                    const joined = await joinRoom(userId, joinCode);
+                    if (!joinName.trim()) return { room: joined, note: "" };
+                    try {
+                      return {
+                        room: await setRoomDisplayName(
+                          userId,
+                          joined.id,
+                          joinName,
+                        ),
+                        note: "",
+                      };
+                    } catch (failure) {
+                      return { room: joined, note: failureText(failure) };
+                    }
+                  },
                   (value) => {
-                    showRoom(value);
+                    showRoom(value.room);
                     setJoinCode("");
+                    setJoinName("");
+                    if (value.note) setNotice(value.note);
                   },
                 );
               }}
@@ -237,6 +335,17 @@ export function RoomsHub({
                   required
                   placeholder="Вставьте код от организатора"
                   autoComplete="off"
+                  disabled={busy}
+                />
+              </label>
+              <label>
+                Ваше имя для участников
+                <input
+                  value={joinName}
+                  onChange={(event) => setJoinName(event.target.value)}
+                  maxLength={60}
+                  placeholder="Например, Анна"
+                  autoComplete="name"
                   disabled={busy}
                 />
               </label>
@@ -294,6 +403,10 @@ export function RoomsHub({
                       {item.owner_id === userId
                         ? "Вы — организатор"
                         : "Участник комнаты"}
+                      {seen[item.id] !== undefined &&
+                      item.revision > seen[item.id]
+                        ? " · план обновлён"
+                        : ""}
                     </small>
                   </span>
                 </button>
@@ -323,6 +436,14 @@ export function RoomsHub({
       {room ? (
         <Dialog title={room.trip.title} onClose={closeRoom} wide>
           <div className="room-detail">
+            {roomWarning ? (
+              <p className="room-warning" role="alert">
+                <WifiOff size={16} aria-hidden="true" />
+                {roomWarning}
+              </p>
+            ) : null}
+            {busy ? <p role="status">Сохраняем и проверяем доступ…</p> : null}
+            {notice ? <p role="status">{notice}</p> : null}
             <p className="room-role">
               <ShieldCheck size={17} />
               {owner
@@ -376,8 +497,13 @@ export function RoomsHub({
                   </button>
                   {trip?.id === room.trip.id ? (
                     <button
-                      className="button primary"
-                      disabled={busy}
+                      className={`button ${unpublished ? "primary" : "secondary"}`}
+                      disabled={busy || !unpublished}
+                      title={
+                        unpublished
+                          ? undefined
+                          : "Общий план совпадает с вашей поездкой."
+                      }
                       onClick={() =>
                         void run(
                           () =>
@@ -386,28 +512,82 @@ export function RoomsHub({
                         )
                       }
                     >
-                      Опубликовать изменения поездки
+                      {unpublished
+                        ? "Опубликовать изменения поездки"
+                        : "План опубликован"}
                     </button>
                   ) : null}
                 </>
               ) : (
-                <button
-                  className="button secondary"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(
-                      () => leaveRoom(userId, room.id),
-                      () => {
-                        closeRoom();
-                        setNotice("Вы вышли из комнаты.");
-                      },
-                    )
-                  }
-                >
-                  Выйти из комнаты
-                </button>
+                <>
+                  {onSaveCopy ? (
+                    <button
+                      className="button primary"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(
+                          () => onSaveCopy(room),
+                          (message) => setNotice(message),
+                        )
+                      }
+                    >
+                      <Download size={16} />
+                      Сохранить план к себе
+                    </button>
+                  ) : null}
+                  <button
+                    className="button secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(
+                        () => leaveRoom(userId, room.id),
+                        () => {
+                          closeRoom();
+                          setNotice("Вы вышли из комнаты.");
+                        },
+                      )
+                    }
+                  >
+                    Выйти из комнаты
+                  </button>
+                </>
               )}
             </div>
+            {unpublished ? (
+              <p className="room-warning" role="status">
+                В вашей поездке есть изменения, которых участники ещё не видят.
+              </p>
+            ) : null}
+            <form
+              className="room-name"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run(
+                  () => setRoomDisplayName(userId, room.id, nameDraft),
+                  (value) => {
+                    showRoom(value);
+                    setNotice("Имя сохранено. Его видят участники комнаты.");
+                  },
+                );
+              }}
+            >
+              <label>
+                Ваше имя в комнате
+                <input
+                  value={nameDraft}
+                  maxLength={60}
+                  disabled={busy}
+                  placeholder="Как вас показывать участникам"
+                  onChange={(event) => setMyName(event.target.value)}
+                />
+              </label>
+              <button
+                className="button secondary"
+                disabled={busy || nameDraft.trim() === (me?.display_name ?? "")}
+              >
+                Сохранить имя
+              </button>
+            </form>
             {invite ? (
               <div className="room-invite">
                 <CopyValue label="Код приглашения" value={invite} />
@@ -466,8 +646,8 @@ export function RoomsHub({
                               >
                                 {member.user_id === userId
                                   ? "Мой аккаунт"
-                                  : `Аккаунт ${member.user_id.slice(0, 8)}`}{" "}
-                                · {member.user_id}
+                                  : (member.display_name ??
+                                    `Аккаунт ${member.user_id.slice(0, 8)}`)}
                               </option>
                             ))}
                           </select>
@@ -505,17 +685,7 @@ export function RoomsHub({
               {room.members.map((member) => (
                 <div key={member.user_id}>
                   <strong>
-                    {room.links.find((link) => link.user_id === member.user_id)
-                      ? room.trip.members.find(
-                          (person) =>
-                            person.id ===
-                            room.links.find(
-                              (link) => link.user_id === member.user_id,
-                            )?.person_id,
-                        )?.name
-                      : member.user_id === room.owner_id
-                        ? "Организатор"
-                        : "Участник"}
+                    {memberLabel(member)}
                     {member.user_id === userId ? " · Вы" : ""}
                   </strong>
                   <CopyValue label="ID аккаунта" value={member.user_id} />

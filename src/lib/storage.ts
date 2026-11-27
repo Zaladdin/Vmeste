@@ -14,6 +14,7 @@ import {
   type StoredDocument,
 } from "./model";
 import { MAX_REMEMBERED_PLACES } from "./atlas-map";
+import { parseSelfChoice, type SelfChoice } from "./my-events";
 import {
   buildImportPlan,
   recognitionResponseSchema,
@@ -23,6 +24,7 @@ import {
 
 const REMEMBERED_PLACES_KEY = "remembered-places";
 const ROOM_COPIES_KEY = "room-copies";
+const SELF_CHOICES_KEY = "self-choices";
 
 /** Raised when a save is based on an outdated copy of the trip. */
 export class TripConflictError extends Error {
@@ -399,6 +401,32 @@ export function createAccountStorage(userId: string) {
     await transaction.store.put(
       { ...copies, [roomId]: tripId },
       ROOM_COPIES_KEY,
+    );
+    await transaction.done;
+  }
+
+  /** "Who am I" and the "only mine" filter, saved per trip on this device. */
+  async function getSelfChoice(tripId: string): Promise<SelfChoice> {
+    const db = await database();
+    const choices = await db.get("settings", SELF_CHOICES_KEY);
+    return parseSelfChoice(
+      typeof choices === "object" && choices !== null
+        ? choices[tripId]
+        : undefined,
+    );
+  }
+
+  async function setSelfChoice(
+    tripId: string,
+    choice: SelfChoice,
+  ): Promise<void> {
+    const db = await database();
+    const transaction = db.transaction("settings", "readwrite");
+    const stored = await transaction.store.get(SELF_CHOICES_KEY);
+    const choices = typeof stored === "object" && stored !== null ? stored : {};
+    await transaction.store.put(
+      { ...choices, [tripId]: parseSelfChoice(choice) },
+      SELF_CHOICES_KEY,
     );
     await transaction.done;
   }
@@ -939,6 +967,8 @@ export function createAccountStorage(userId: string) {
     rememberPlace,
     getRoomCopy,
     setRoomCopy,
+    getSelfChoice,
+    setSelfChoice,
     confirmDocumentPeople,
     mergePeople,
     loadTrips,

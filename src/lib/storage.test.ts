@@ -196,3 +196,18 @@ describe("remembered map points", () => {
     expect(await other.loadRememberedPlaces()).toBeUndefined();
   });
 });
+
+describe("who am I per trip", () => {
+  it("saves the choice per trip and account", async () => {
+    const own = createAccountStorage("44444444-4444-4444-8444-444444444444");
+    const other = createAccountStorage("55555555-5555-4555-8555-555555555555");
+    expect(await own.getSelfChoice("trip-a")).toEqual({ onlyMine: false });
+    await own.setSelfChoice("trip-a", { memberId: "anna", onlyMine: true });
+    await own.setSelfChoice("trip-b", { memberId: "me", onlyMine: false });
+    expect(await own.getSelfChoice("trip-a")).toEqual({
+      memberId: "anna",
+      onlyMine: true,
+    });
+    expect(await other.getSelfChoice("trip-a")).toEqual({ onlyMine: false });
+  });
+});

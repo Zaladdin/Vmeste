@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Luggage,
   FileText,
@@ -41,6 +41,8 @@ import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
 import { ThemeSwitch } from "./theme-switch";
 import { TodayCard } from "./today-card";
+import { MineFilter } from "./mine-filter";
+import { onlyMyEvents, selfMember, type SelfChoice } from "@/lib/my-events";
 import { openDocument } from "@/lib/open-document";
 import type { TripRoom } from "@/lib/room-client";
 import { AtlasMap } from "./atlas-map";
@@ -93,6 +95,8 @@ function TravelWorkspace() {
     removeEvent,
     getRoomCopy,
     setRoomCopy,
+    getSelfChoice,
+    setSelfChoice,
   } = storage;
   const [trips, setTrips] = useState<Trip[]>([]);
   const [activeId, setActiveId] = useState("");
@@ -101,6 +105,9 @@ function TravelWorkspace() {
   const [editor, setEditor] = useState<Editor>(null);
   const [documents, setDocuments] = useState<StoredDocument[]>([]);
   const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [selfChoice, setSelfChoiceState] = useState<SelfChoice>({
+    onlyMine: false,
+  });
   const [docEvent, setDocEvent] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -120,6 +127,29 @@ function TravelWorkspace() {
     setActiveId(id);
   }
   const trip = trips.find((t) => t.id === activeId);
+  const me = trip ? selfMember(trip, selfChoice.memberId) : undefined;
+  const onlyMine = selfChoice.onlyMine && Boolean(me);
+  // Same object between renders, so the map does not redraw its markers.
+  const viewTrip = useMemo(
+    () => (trip && onlyMine && me ? onlyMyEvents(trip, me) : trip),
+    [trip, onlyMine, me],
+  );
+  function updateSelf(next: SelfChoice) {
+    setSelfChoiceState(next);
+    if (activeId)
+      void setSelfChoice(activeId, next).catch(() => {
+        /* Kept for this session only. */
+      });
+  }
+  const mineFilter = trip ? (
+    <MineFilter
+      trip={trip}
+      memberId={me}
+      active={onlyMine}
+      onToggle={(active) => updateSelf({ memberId: me, onlyMine: active })}
+      onPick={(memberId) => updateSelf({ memberId, onlyMine: true })}
+    />
+  ) : null;
 
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 900px)");
@@ -165,6 +195,21 @@ function TravelWorkspace() {
         })
         .finally(() => {
           if (!cancelled) setDocumentsLoading(false);
+        });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeId]);
+  useEffect(() => {
+    let cancelled = false;
+    setSelfChoiceState({ onlyMine: false });
+    if (activeId)
+      getSelfChoice(activeId)
+        .then((choice) => {
+          if (!cancelled) setSelfChoiceState(choice);
+        })
+        .catch(() => {
+          /* The filter simply starts off. */
         });
     return () => {
       cancelled = true;
@@ -399,6 +444,12 @@ function TravelWorkspace() {
       : { ...plan, id: crypto.randomUUID() };
     const saved = await commit(copy);
     await setRoomCopy(room.id, saved.id);
+    // The organizer linked this account to a person: that person is "me".
+    const myPerson = room.links.find(
+      (link) => link.user_id === account.session?.user.id,
+    )?.person_id;
+    if (myPerson && !existing)
+      await setSelfChoice(saved.id, { memberId: myPerson, onlyMine: false });
     return existing
       ? `Ваша копия «${saved.title}» обновлена по общему плану.`
       : `План «${saved.title}» сохранён в ваши поездки: он доступен на карте и без интернета.`;
@@ -456,7 +507,7 @@ function TravelWorkspace() {
         >
           <AtlasMap
             key={trip.id}
-            trip={trip}
+            trip={viewTrip ?? trip}
             date={selectedDate}
             onSelectEvent={(eventId) => {
               const item = trip.events.find((event) => event.id === eventId);
@@ -536,7 +587,7 @@ function TravelWorkspace() {
                   <span />
                 </button>
                 <TodayCard
-                  trip={trip}
+                  trip={viewTrip ?? trip}
                   documents={documents}
                   onEvent={(item) => setEditor({ type: "event", item })}
                   onOpenDocument={(documentId) =>
@@ -579,9 +630,10 @@ function TravelWorkspace() {
                     </button>
                   ))}
                 </nav>
+                {mineFilter}
                 <Timeline
                   compact
-                  trip={trip}
+                  trip={viewTrip ?? trip}
                   date={selectedDate}
                   documents={documents}
                   onEdit={(item) => setEditor({ type: "event", item })}
@@ -590,21 +642,27 @@ function TravelWorkspace() {
                 />
               </>
             ) : tab === "tickets" ? (
-              <Tickets
-                trip={trip}
-                documents={documents}
-                onEdit={(item) => setEditor({ type: "event", item })}
-                onAdd={() => setEditor({ type: "event", kind: "flight" })}
-                onDocuments={showDocuments}
-              />
+              <>
+                {mineFilter}
+                <Tickets
+                  trip={viewTrip ?? trip}
+                  documents={documents}
+                  onEdit={(item) => setEditor({ type: "event", item })}
+                  onAdd={() => setEditor({ type: "event", kind: "flight" })}
+                  onDocuments={showDocuments}
+                />
+              </>
             ) : tab === "stays" ? (
-              <Accommodation
-                trip={trip}
-                documents={documents}
-                onEdit={(item) => setEditor({ type: "event", item })}
-                onAdd={() => setEditor({ type: "event", kind: "stay" })}
-                onDocuments={showDocuments}
-              />
+              <>
+                {mineFilter}
+                <Accommodation
+                  trip={viewTrip ?? trip}
+                  documents={documents}
+                  onEdit={(item) => setEditor({ type: "event", item })}
+                  onAdd={() => setEditor({ type: "event", kind: "stay" })}
+                  onDocuments={showDocuments}
+                />
+              </>
             ) : tab === "people" ? (
               <People
                 trip={trip}

@@ -1,22 +1,6 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Luggage,
-  FileText,
-  Plus,
-  Laptop,
-  Users,
-  Download,
-  Upload,
-  Trash2,
-  Check,
-  X,
-  CircleHelp,
-  MapPin,
-  Settings,
-  CalendarPlus,
-  Wallet,
-} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, X } from "lucide-react";
 import {
   daysOfTrip,
   exportTrip,
@@ -32,21 +16,28 @@ import { useAccountStorage } from "./account-storage";
 import { TripConflictError } from "@/lib/storage";
 import { TripEditor, EventEditor, MembersEditor } from "./editors";
 import { Dialog } from "./dialog";
-import { Timeline, Places } from "./timeline";
+import { Places } from "./timeline";
 import { Documents } from "./documents";
 import { useCloudRecognition } from "./use-cloud-recognition";
 import { Tickets, Accommodation, People } from "./trip-sections";
-import { publicPath } from "@/lib/deployment";
 import { createBackup, restoreBackup } from "@/lib/backup";
 import { AppAccess } from "./app-access";
-import { CloudAccount, useCloudAccount } from "./cloud-account";
+import { useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
-import { ThemeSwitch } from "./theme-switch";
-import { TodayCard } from "./today-card";
 import { MineFilter } from "./mine-filter";
 import { Expenses } from "./expenses";
-import { onlyMyEvents, selfMember, type SelfChoice } from "@/lib/my-events";
+import { PlanPanel } from "./plan-panel";
+import {
+  AboutDialog,
+  AccountMenu,
+  DeleteTripDialog,
+  EmptyTrips,
+  MoreMenu,
+} from "./workspace-dialogs";
+import { useOfflineShell } from "./use-offline-shell";
+import { useSelfChoice } from "./use-self-choice";
 import { openDocument } from "@/lib/open-document";
+import { downloadBlob } from "@/lib/download";
 import { tripCalendar } from "@/lib/ics";
 import type { TripRoom } from "@/lib/room-client";
 import { AtlasMap } from "./atlas-map";
@@ -54,7 +45,6 @@ import {
   AtlasHeader,
   AtlasNavigation,
   AtlasTravelers,
-  AtlasDaySelect,
   type AtlasTab,
 } from "./atlas-chrome";
 import { atlasDate, initialAtlasDay } from "@/lib/atlas-day";
@@ -78,6 +68,7 @@ const localToday = () => new Date().toLocaleDateString("sv-SE");
 const BUSY_RECOGNITION =
   "Дождитесь завершения распознавания документов, затем сохраните изменения.";
 const BUSY_SAVING = "Дождитесь сохранения предыдущего изменения";
+const TOAST_MS = 5000;
 
 export function TravelApp() {
   return (
@@ -99,7 +90,6 @@ function TravelWorkspace() {
     removeEvent,
     getRoomCopy,
     setRoomCopy,
-    getSelfChoice,
     setSelfChoice,
   } = storage;
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -109,9 +99,6 @@ function TravelWorkspace() {
   const [editor, setEditor] = useState<Editor>(null);
   const [documents, setDocuments] = useState<StoredDocument[]>([]);
   const [documentsLoading, setDocumentsLoading] = useState(false);
-  const [selfChoice, setSelfChoiceState] = useState<SelfChoice>({
-    onlyMine: false,
-  });
   const [docEvent, setDocEvent] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -119,7 +106,7 @@ function TravelWorkspace() {
   const [panelExpanded, setPanelExpanded] = useState(false);
   const [roomsOpen, setRoomsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [offlineReady, setOfflineReady] = useState(false);
+  const offlineReady = useOfflineShell();
   const importInput = useRef<HTMLInputElement>(null);
   const backupInput = useRef<HTMLInputElement>(null);
   const mutation = useRef(false);
@@ -131,27 +118,17 @@ function TravelWorkspace() {
     setActiveId(id);
   }
   const trip = trips.find((t) => t.id === activeId);
-  const me = trip ? selfMember(trip, selfChoice.memberId) : undefined;
-  const onlyMine = selfChoice.onlyMine && Boolean(me);
-  // Same object between renders, so the map does not redraw its markers.
-  const viewTrip = useMemo(
-    () => (trip && onlyMine && me ? onlyMyEvents(trip, me) : trip),
-    [trip, onlyMine, me],
-  );
-  function updateSelf(next: SelfChoice) {
-    setSelfChoiceState(next);
-    if (activeId)
-      void setSelfChoice(activeId, next).catch(() => {
-        /* Kept for this session only. */
-      });
-  }
+  const self = useSelfChoice(trip, storage);
+  const shown = self.viewTrip ?? trip;
   const mineFilter = trip ? (
     <MineFilter
       trip={trip}
-      memberId={me}
-      active={onlyMine}
-      onToggle={(active) => updateSelf({ memberId: me, onlyMine: active })}
-      onPick={(memberId) => updateSelf({ memberId, onlyMine: true })}
+      memberId={self.me}
+      active={self.onlyMine}
+      onToggle={(active) =>
+        self.update({ memberId: self.me, onlyMine: active })
+      }
+      onPick={(memberId) => self.update({ memberId, onlyMine: true })}
     />
   ) : null;
 
@@ -205,79 +182,11 @@ function TravelWorkspace() {
     };
   }, [activeId]);
   useEffect(() => {
-    let cancelled = false;
-    setSelfChoiceState({ onlyMine: false });
-    if (activeId)
-      getSelfChoice(activeId)
-        .then((choice) => {
-          if (!cancelled) setSelfChoiceState(choice);
-        })
-        .catch(() => {
-          /* The filter simply starts off. */
-        });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeId]);
-  useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 5000);
+    const timer = setTimeout(() => setToast(""), TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
-  useEffect(() => {
-    if (
-      process.env.NODE_ENV !== "production" ||
-      !("serviceWorker" in navigator)
-    )
-      return;
-    let cancelled = false;
-    // Offline is advertised only after the worker confirms the app shell was cached.
-    const message = (event: MessageEvent) => {
-      if (!cancelled && event.data?.type === "OFFLINE_READY")
-        setOfflineReady(true);
-    };
-    navigator.serviceWorker.addEventListener("message", message);
-    navigator.serviceWorker
-      .register(publicPath("/sw.js"), { scope: publicPath("/") })
-      .then(async (registration) => {
-        const worker =
-          registration.installing ??
-          registration.waiting ??
-          registration.active;
-        if (!worker) return;
-        if (worker.state !== "activated") {
-          await new Promise<void>((resolve, reject) => {
-            const changed = () => {
-              if (
-                worker.state === "activated" ||
-                worker.state === "redundant"
-              ) {
-                worker.removeEventListener("statechange", changed);
-                if (worker.state === "activated") resolve();
-                else reject(new Error("Service worker did not activate"));
-              }
-            };
-            worker.addEventListener("statechange", changed);
-            changed();
-          });
-        }
-        if (cancelled) return;
-        const urls = performance
-          .getEntriesByType("resource")
-          .map((r) => r.name)
-          .filter((url) =>
-            url.startsWith(location.origin + publicPath("/_next/static/")),
-          );
-        worker.postMessage({ type: "CACHE_SHELL", urls });
-      })
-      .catch(() => {
-        /* Local plan remains available; no offline-ready claim on failure. */
-      });
-    return () => {
-      cancelled = true;
-      navigator.serviceWorker.removeEventListener("message", message);
-    };
-  }, []);
+
   /** One write at a time, never while recognition is applying its results. */
   async function exclusive<T>(write: () => Promise<T>): Promise<T> {
     if (recognitionCount.current > 0) throw new Error(BUSY_RECOGNITION);
@@ -357,14 +266,10 @@ function TravelWorkspace() {
   function download() {
     if (!trip) return;
     try {
-      const url = URL.createObjectURL(
+      downloadBlob(
         new Blob([exportTrip(trip)], { type: "application/json" }),
+        `vmeste-${trip.startDate}.json`,
       );
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `vmeste-${trip.startDate}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
       setToast("План экспортирован. Прикреплённые файлы в экспорт не входят.");
     } catch (e) {
       setError(errorText(e));
@@ -372,20 +277,17 @@ function TravelWorkspace() {
   }
   /** Calendar file for the events on screen (respects "only mine"). */
   function downloadCalendar() {
-    const plan = viewTrip ?? trip;
-    if (!plan) return;
+    if (!shown) return;
     try {
-      if (!plan.events.length) throw new Error("В плане пока нет событий.");
-      const url = URL.createObjectURL(
-        new Blob([tripCalendar(plan)], { type: "text/calendar;charset=utf-8" }),
+      if (!shown.events.length) throw new Error("В плане пока нет событий.");
+      downloadBlob(
+        new Blob([tripCalendar(shown)], {
+          type: "text/calendar;charset=utf-8",
+        }),
+        `vmeste-${shown.startDate}.ics`,
       );
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `vmeste-${plan.startDate}.ics`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
       setToast(
-        `Файл календаря готов: ${plan.events.length} событий с напоминаниями. Откройте его, чтобы добавить в календарь.`,
+        `Файл календаря готов: ${shown.events.length} событий с напоминаниями. Откройте его, чтобы добавить в календарь.`,
       );
     } catch (e) {
       setError(errorText(e));
@@ -410,13 +312,10 @@ function TravelWorkspace() {
     mutation.current = true;
     setBusy(true);
     try {
-      const blob = await createBackup(trip.id, storage);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `vmeste-backup-${trip.startDate}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadBlob(
+        await createBackup(trip.id, storage),
+        `vmeste-backup-${trip.startDate}.json`,
+      );
       setToast("Резервная копия с оригиналами документов сохранена.");
     } catch (e) {
       setError(errorText(e));
@@ -521,6 +420,11 @@ function TravelWorkspace() {
     setEditor(null);
     setRoomsOpen(true);
   }
+  function pickFile(input: HTMLInputElement | null) {
+    setEditor(null);
+    input?.click();
+  }
+  const editEvent = (item: TripEvent) => setEditor({ type: "event", item });
   const today = trip ? atlasDate(trip.timeZone) : "";
 
   return (
@@ -538,11 +442,11 @@ function TravelWorkspace() {
         >
           <AtlasMap
             key={trip.id}
-            trip={viewTrip ?? trip}
+            trip={shown ?? trip}
             date={selectedDate}
             onSelectEvent={(eventId) => {
               const item = trip.events.find((event) => event.id === eventId);
-              if (item) setEditor({ type: "event", item });
+              if (item) editEvent(item);
             }}
           />
         </div>
@@ -598,7 +502,7 @@ function TravelWorkspace() {
           <div className="loading-state">
             <p>Открываем ваши поездки…</p>
           </div>
-        ) : trip ? (
+        ) : trip && shown ? (
           <section
             className="atlas-sheet"
             aria-label={
@@ -606,79 +510,34 @@ function TravelWorkspace() {
             }
           >
             {tab === "plan" ? (
-              <>
-                <button
-                  className="atlas-sheet-handle"
-                  aria-label={
-                    panelExpanded ? "Свернуть план" : "Развернуть план"
-                  }
-                  aria-expanded={panelExpanded}
-                  onClick={() => setPanelExpanded((current) => !current)}
-                >
-                  <span />
-                </button>
-                <TodayCard
-                  trip={viewTrip ?? trip}
-                  documents={documents}
-                  onEvent={(item) => setEditor({ type: "event", item })}
-                  onOpenDocument={(documentId) =>
-                    void openDocument(
-                      () => storage.getDocument(documentId),
-                      "view",
-                    ).catch((e) => setError(errorText(e)))
-                  }
-                />
-                <div className="atlas-sheet-heading">
-                  <h1>
-                    {selectedDate === today
-                      ? "Маршрут сегодня"
-                      : "Маршрут на день"}
-                  </h1>
-                  <AtlasDaySelect
-                    days={days}
-                    date={selectedDate}
-                    onChange={setDate}
-                  />
-                </div>
-                <nav
-                  className="atlas-segments"
-                  aria-label="Бронирования поездки"
-                >
-                  {(
-                    [
-                      { id: "plan", label: "План" },
-                      { id: "tickets", label: "Билеты" },
-                      { id: "stays", label: "Жильё" },
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      aria-current={tab === item.id ? "page" : undefined}
-                      className={tab === item.id ? "active" : ""}
-                      onClick={() => navigate(item.id)}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </nav>
-                {mineFilter}
-                <Timeline
-                  compact
-                  trip={viewTrip ?? trip}
-                  date={selectedDate}
-                  documents={documents}
-                  onEdit={(item) => setEditor({ type: "event", item })}
-                  onAdd={() => setEditor({ type: "event" })}
-                  onDocuments={showDocuments}
-                />
-              </>
+              <PlanPanel
+                trip={shown}
+                documents={documents}
+                days={days}
+                date={selectedDate}
+                isToday={selectedDate === today}
+                expanded={panelExpanded}
+                filter={mineFilter}
+                onToggleExpanded={() => setPanelExpanded((current) => !current)}
+                onDate={setDate}
+                onNavigate={navigate}
+                onEvent={editEvent}
+                onAddEvent={() => setEditor({ type: "event" })}
+                onDocuments={showDocuments}
+                onOpenDocument={(documentId) =>
+                  void openDocument(
+                    () => storage.getDocument(documentId),
+                    "view",
+                  ).catch((e) => setError(errorText(e)))
+                }
+              />
             ) : tab === "tickets" ? (
               <>
                 {mineFilter}
                 <Tickets
-                  trip={viewTrip ?? trip}
+                  trip={shown}
                   documents={documents}
-                  onEdit={(item) => setEditor({ type: "event", item })}
+                  onEdit={editEvent}
                   onAdd={() => setEditor({ type: "event", kind: "flight" })}
                   onDocuments={showDocuments}
                 />
@@ -687,9 +546,9 @@ function TravelWorkspace() {
               <>
                 {mineFilter}
                 <Accommodation
-                  trip={viewTrip ?? trip}
+                  trip={shown}
                   documents={documents}
-                  onEdit={(item) => setEditor({ type: "event", item })}
+                  onEdit={editEvent}
                   onAdd={() => setEditor({ type: "event", kind: "stay" })}
                   onDocuments={showDocuments}
                 />
@@ -704,7 +563,7 @@ function TravelWorkspace() {
                 }}
                 onEditMembers={() => setEditor({ type: "members" })}
                 onOpenRooms={openRooms}
-                onEvent={(item) => setEditor({ type: "event", item })}
+                onEvent={editEvent}
                 onDocuments={showDocuments}
               />
             ) : tab === "documents" ? (
@@ -731,7 +590,7 @@ function TravelWorkspace() {
             ) : tab === "expenses" ? (
               <Expenses
                 trip={trip}
-                me={me}
+                me={self.me}
                 onSave={async (expenses) => {
                   await commit({ ...trip, expenses });
                 }}
@@ -740,53 +599,19 @@ function TravelWorkspace() {
             ) : (
               <Places
                 trip={trip}
-                onEdit={(item) => setEditor({ type: "event", item })}
+                onEdit={editEvent}
                 onAdd={() => setEditor({ type: "event" })}
               />
             )}
           </section>
         ) : (
-          <div className="empty-trips">
-            <span className="event-icon">
-              <MapPin size={35} />
-            </span>
-            <h1>
-              {error ? "Не удалось открыть поездки" : "Ваша следующая история"}
-            </h1>
-            <p>
-              {error
-                ? "Разрешите сайту хранить данные в браузере и попробуйте перезагрузить страницу."
-                : "Создайте поездку, добавьте билеты и соберите всё, что пригодится в пути."}
-            </p>
-            <button
-              className="button primary"
-              onClick={() => setEditor({ type: "trip" })}
-            >
-              <Plus size={19} />
-              Создать поездку
-            </button>
-            <button
-              className="text-button"
-              onClick={() => {
-                setEditor(null);
-                importInput.current?.click();
-              }}
-            >
-              <Upload size={16} />
-              Импортировать сохранённый план
-            </button>
-            <button
-              className="text-button"
-              disabled={busy}
-              onClick={() => {
-                setEditor(null);
-                backupInput.current?.click();
-              }}
-            >
-              <Upload size={16} />
-              Восстановить копию с документами
-            </button>
-          </div>
+          <EmptyTrips
+            failed={Boolean(error)}
+            busy={busy}
+            onCreate={() => setEditor({ type: "trip" })}
+            onImportPlan={() => pickFile(importInput.current)}
+            onRestoreBackup={() => pickFile(backupInput.current)}
+          />
         )}
       </main>
       <AtlasNavigation
@@ -828,142 +653,44 @@ function TravelWorkspace() {
         </Dialog>
       ) : null}
       {editor?.type === "account" ? (
-        <Dialog title="Ваш аккаунт" onClose={() => setEditor(null)}>
-          <CloudAccount account={account} disabled={busy} compact />
-          <ThemeSwitch />
-          <div className="atlas-menu-list">
-            <button onClick={openRooms}>
-              <Users size={20} />
-              Комнаты и приглашения
-            </button>
-            <button onClick={() => setEditor({ type: "about" })}>
-              <CircleHelp size={20} />
-              Как это работает
-            </button>
-          </div>
-        </Dialog>
+        <AccountMenu
+          account={account}
+          busy={busy}
+          onClose={() => setEditor(null)}
+          onRooms={openRooms}
+          onAbout={() => setEditor({ type: "about" })}
+        />
       ) : null}
       {editor?.type === "more" ? (
-        <Dialog
-          title={trip?.title ?? "Ваши поездки"}
+        <MoreMenu
+          trip={trip}
+          documentsCount={documentsLoading ? null : documents.length}
+          onlyMine={self.onlyMine}
+          busy={busy}
+          offlineReady={offlineReady}
           onClose={() => setEditor(null)}
-        >
-          <div className="atlas-menu-list">
-            {trip ? (
-              <>
-                <button onClick={() => navigate("documents")}>
-                  <FileText size={20} />
-                  Документы
-                  <span className="atlas-menu-count">
-                    {documentsLoading ? "…" : documents.length}
-                  </span>
-                </button>
-                <button onClick={() => navigate("places")}>
-                  <MapPin size={20} />
-                  Места и адреса
-                </button>
-                <button onClick={() => navigate("expenses")}>
-                  <Wallet size={20} />
-                  Расходы
-                  {trip.expenses?.length ? (
-                    <span className="atlas-menu-count">
-                      {trip.expenses.length}
-                    </span>
-                  ) : null}
-                </button>
-                <button onClick={() => setEditor({ type: "event" })}>
-                  <Plus size={20} />
-                  Добавить событие
-                </button>
-                <button onClick={() => setEditor({ type: "trip", item: trip })}>
-                  <Settings size={20} />
-                  Настройки поездки
-                </button>
-              </>
-            ) : null}
-            <button onClick={openRooms}>
-              <Users size={20} />
-              Комнаты и приглашения
-            </button>
-            <button onClick={() => setEditor({ type: "trip" })}>
-              <Luggage size={20} />
-              Новая поездка
-            </button>
-            {trip ? (
-              <>
-                <button
-                  onClick={() => {
-                    setEditor(null);
-                    download();
-                  }}
-                >
-                  <Download size={20} />
-                  Экспорт плана без файлов
-                </button>
-                <button
-                  onClick={() => {
-                    setEditor(null);
-                    downloadCalendar();
-                  }}
-                >
-                  <CalendarPlus size={20} />
-                  {onlyMine
-                    ? "Мои события в календарь"
-                    : "Добавить в календарь"}
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setEditor(null);
-                    void downloadBackup();
-                  }}
-                >
-                  <Download size={20} />
-                  Резервная копия с документами
-                </button>
-              </>
-            ) : null}
-            <button
-              onClick={() => {
-                setEditor(null);
-                importInput.current?.click();
-              }}
-            >
-              <Upload size={20} />
-              Импорт плана JSON
-            </button>
-            <button
-              disabled={busy}
-              onClick={() => {
-                setEditor(null);
-                backupInput.current?.click();
-              }}
-            >
-              <Upload size={20} />
-              Восстановить копию с документами
-            </button>
-            <button onClick={() => setEditor({ type: "about" })}>
-              <CircleHelp size={20} />
-              Как это работает
-            </button>
-            {trip ? (
-              <button
-                className="danger-text"
-                onClick={() => setEditor({ type: "delete" })}
-              >
-                <Trash2 size={20} />
-                Удалить поездку
-              </button>
-            ) : null}
-          </div>
-          <p className="atlas-storage-note">
-            <Laptop size={16} />
-            План и оригиналы документов хранятся в этом браузере.{" "}
-            {offlineReady
-              ? "Оболочка приложения сохранена. Для проверки входа и карты нужен интернет."
-              : "Сохраните резервную копию перед сменой устройства."}
-          </p>
-        </Dialog>
+          onNavigate={navigate}
+          onAddEvent={() => setEditor({ type: "event" })}
+          onTripSettings={() => trip && setEditor({ type: "trip", item: trip })}
+          onNewTrip={() => setEditor({ type: "trip" })}
+          onRooms={openRooms}
+          onExportPlan={() => {
+            setEditor(null);
+            download();
+          }}
+          onExportCalendar={() => {
+            setEditor(null);
+            downloadCalendar();
+          }}
+          onBackup={() => {
+            setEditor(null);
+            void downloadBackup();
+          }}
+          onImportPlan={() => pickFile(importInput.current)}
+          onRestoreBackup={() => pickFile(backupInput.current)}
+          onAbout={() => setEditor({ type: "about" })}
+          onDeleteTrip={() => setEditor({ type: "delete" })}
+        />
       ) : null}
       {editor?.type === "trip" ? (
         <TripEditor
@@ -997,58 +724,17 @@ function TravelWorkspace() {
           onClose={() => setEditor(null)}
         />
       ) : editor?.type === "delete" && trip ? (
-        <Dialog title="Удалить поездку?" onClose={() => setEditor(null)}>
-          <p className="muted">
-            «{trip.title}», все события и прикреплённые файлы будут удалены из
-            этого браузера. Это действие нельзя отменить.
-          </p>
-          <div className="form-actions">
-            <button
-              className="button secondary"
-              onClick={() => setEditor(null)}
-              disabled={busy}
-            >
-              Оставить
-            </button>
-            <button
-              className="button danger"
-              onClick={() => void deleteTrip()}
-              disabled={busy}
-            >
-              {busy ? "Удаляем…" : "Удалить поездку"}
-            </button>
-          </div>
-        </Dialog>
+        <DeleteTripDialog
+          trip={trip}
+          busy={busy}
+          onClose={() => setEditor(null)}
+          onConfirm={() => void deleteTrip()}
+        />
       ) : editor?.type === "about" ? (
-        <Dialog title="Ваш план под рукой" onClose={() => setEditor(null)}>
-          <div className="about-copy">
-            <p>
-              Это первая локальная версия Вместе. Создавайте поездки, добавляйте
-              события, адреса и файлы билетов.
-            </p>
-            <p>
-              Данные хранятся только в этом браузере. Очистка данных сайта
-              удалит их. Сохраните резервную копию с документами через меню
-              поездки. Обычный JSON-экспорт содержит только план. Копия содержит
-              личные документы: храните её в надёжном месте.
-            </p>
-            <p>
-              Участников можно пригласить в комнату с общим планом. Личные
-              поездки автоматически между устройствами пока не синхронизируются.
-              Билеты и бронь отеля распознаются при загрузке. Основной способ —
-              через локальный Codex CLI с твоим аккаунтом и его лимитами. Для
-              этого нужен интернет; результат сохраняется здесь.
-            </p>
-            <p>
-              {offlineReady
-                ? "Оболочка приложения сохранена на этом устройстве. Для новой проверки входа и загрузки карты нужен интернет."
-                : "Для первого открытия нужен интернет или доступ к локальному серверу. В режиме разработки офлайн-запуск не включён."}
-            </p>
-          </div>
-          <button className="button primary" onClick={() => setEditor(null)}>
-            Понятно
-          </button>
-        </Dialog>
+        <AboutDialog
+          offlineReady={offlineReady}
+          onClose={() => setEditor(null)}
+        />
       ) : null}
     </div>
   );

@@ -17,6 +17,18 @@ describe("explicit people named in document notes", () => {
     );
     expect(normalizePersonName("IVANOVA ANNA")).toBe("ivanova anna");
   });
+  it("ignores titles such as Mrs or Mr added by tickets", () => {
+    const members = [{ id: "anna", name: "DOROGAVTSEVA ANNA" }];
+    for (const name of [
+      "Mrs Anna Dorogavtseva",
+      "Mrs. Anna Dorogavtseva",
+      "DOROGAVTSEVA/ANNA MRS",
+      "Г-жа Anna Dorogavtseva",
+    ])
+      expect(matchingPersonIds(name, members)).toEqual(["anna"]);
+    // A title never stands in for a missing first name or surname.
+    expect(matchingPersonIds("Mrs Dorogavtseva", members)).toEqual([]);
+  });
   it("does not infer initials, missing words, transliteration or similar surnames", () => {
     const members = [{ id: "same", name: "Anna Ivanova" }];
     for (const name of [

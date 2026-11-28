@@ -3,10 +3,45 @@ export function normalizePersonName(name: string): string {
   return cleanName(name).toLocaleLowerCase("ru");
 }
 
+/**
+ * Titles that tickets and bookings add to names ("Mrs Anna Dorogavtseva",
+ * "DOROGAVTSEVA/ANNA MRS"). They are not part of the person's name.
+ */
+const HONORIFICS = new Set([
+  "mr",
+  "mrs",
+  "ms",
+  "miss",
+  "mx",
+  "mstr",
+  "master",
+  "dr",
+  "prof",
+  "sir",
+  "madam",
+  "mme",
+  "mlle",
+  "herr",
+  "frau",
+  "bay",
+  "bayan",
+  "г-н",
+  "г-жа",
+  "господин",
+  "госпожа",
+]);
+
+function isHonorific(word: string): boolean {
+  return HONORIFICS.has(word.replace(/\.+$/u, ""));
+}
+
 /** Full words only; no fuzzy spelling, missing words or inferred initials. */
 export function personNameOrderKey(name: string): string {
   const exact = normalizePersonName(name);
-  const words = exact.replace(/\//g, " ").split(/\s+/u).filter(Boolean);
+  const words = exact
+    .replace(/\//g, " ")
+    .split(/\s+/u)
+    .filter((word) => word && !isHonorific(word));
   const full =
     words.length >= 2 &&
     words.every(

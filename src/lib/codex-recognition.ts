@@ -51,7 +51,7 @@ function diagnosticFor(value: unknown): Diagnostic {
   if (/quota|credit|balance|usage limit|rate limit|429/.test(text))
     return "quota";
   if (
-    /model.{0,80}(unsupported|not found|not available|does not|invalid)|model_not_found/.test(
+    /model.{0,80}(unsupported|not supported|not found|not available|does not|invalid)|model_not_found/.test(
       text,
     )
   )
@@ -118,7 +118,33 @@ function childEnvironment(): NodeJS.ProcessEnv {
   };
 }
 
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const REASONING = /^(none|minimal|low|medium|high|xhigh|max|ultra)$/;
+
+/**
+ * Model for recognition. VMESTE_CODEX_MODEL / VMESTE_CODEX_REASONING (from the
+ * server environment) win over the user's Codex config.toml, so the desktop
+ * app may keep a model the CLI with a ChatGPT login does not offer.
+ */
 async function selectedModelArguments(): Promise<string[]> {
+  const envModel = process.env.VMESTE_CODEX_MODEL?.trim();
+  const envEffort = process.env.VMESTE_CODEX_REASONING?.trim();
+  if (envModel || envEffort) {
+    if (
+      (envModel && !MODEL_NAME.test(envModel)) ||
+      (envEffort && !REASONING.test(envEffort))
+    )
+      throw new RecognitionError(
+        "Проверьте VMESTE_CODEX_MODEL и VMESTE_CODEX_REASONING: допустимы имя модели и уровень low, medium, high и т. п. Документ сохранён.",
+        503,
+      );
+    return [
+      ...(envModel ? ["-c", `model=${JSON.stringify(envModel)}`] : []),
+      ...(envEffort
+        ? ["-c", `model_reasoning_effort=${JSON.stringify(envEffort)}`]
+        : []),
+    ];
+  }
   const configHome = process.env.CODEX_HOME || path.join(homedir(), ".codex");
   let text: string;
   try {
@@ -159,11 +185,8 @@ async function selectedModelArguments(): Promise<string[]> {
     }
     return value;
   }
-  const model = rootString("model", /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/);
-  const effort = rootString(
-    "model_reasoning_effort",
-    /^(none|minimal|low|medium|high|xhigh|max|ultra)$/,
-  );
+  const model = rootString("model", MODEL_NAME);
+  const effort = rootString("model_reasoning_effort", REASONING);
   if (model) args.push("-c", `model=${JSON.stringify(model)}`);
   if (effort)
     args.push("-c", `model_reasoning_effort=${JSON.stringify(effort)}`);
@@ -196,9 +219,21 @@ function isolationArguments(): string[] {
   ];
 }
 
-function processFailure(): RecognitionError {
+/** Fixed, actionable texts; raw Codex output is never shown to the user. */
+const FAILURE_TEXT: Partial<Record<Diagnostic, string>> = {
+  model:
+    "Выбранная модель Codex недоступна для распознавания со входом ChatGPT. Укажите доступную в VMESTE_CODEX_MODEL (например, gpt-6-luna) в .env.local и перезапустите сервер. Документ сохранён.",
+  auth: "Codex не принял вход. Выполните codex login через ChatGPT и повторите попытку. Документ сохранён.",
+  quota:
+    "У аккаунта Codex закончились лимиты или кредиты. Повторите попытку позже. Документ сохранён.",
+  transport:
+    "Нет связи с сервисом Codex. Проверьте интернет и повторите попытку. Документ сохранён.",
+};
+
+function processFailure(diagnostic: Diagnostic = "unknown"): RecognitionError {
   return new RecognitionError(
-    "Codex не завершил распознавание. Проверьте вход в аккаунт и доступные лимиты, затем повторите попытку. Документ сохранён.",
+    FAILURE_TEXT[diagnostic] ??
+      "Codex не завершил распознавание. Проверьте вход в аккаунт и доступные лимиты, затем повторите попытку. Документ сохранён.",
     503,
   );
 }
@@ -261,7 +296,7 @@ async function runCodex(
         : lastDiagnostic !== "unknown"
           ? lastDiagnostic
           : diagnosticFor(stderr);
-      const rejection = processFailure();
+      const rejection = processFailure(diagnostic);
       rejection.cause = { code: "codex_process_failed", diagnostic };
       if (process.env.VMESTE_CODEX_DIAGNOSTICS === "1")
         console.info(

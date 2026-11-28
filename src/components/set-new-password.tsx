@@ -5,20 +5,22 @@ import { MIN_PASSWORD_LENGTH, setNewPassword } from "@/lib/auth-actions";
 
 /** Shown after opening a password reset link, before the trips open. */
 export function SetNewPassword({ onDone }: { onDone: () => void }) {
-  const [password, setPassword] = useState("");
-  const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function submit(event: FormEvent) {
+  // Uncontrolled fields: the password is never mirrored into page HTML.
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const password = String(data.get("password") ?? "");
+    const repeat = String(data.get("repeat") ?? "");
     const sdk = getCloudClient();
     if (!sdk || busy) return;
     setBusy(true);
     setError("");
     try {
       await setNewPassword(sdk.auth, password, repeat);
-      setPassword("");
-      setRepeat("");
+      form.reset();
       onDone();
     } catch (failure) {
       setError(
@@ -42,8 +44,7 @@ export function SetNewPassword({ onDone }: { onDone: () => void }) {
           Новый пароль
           <input
             type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            name="password"
             autoComplete="new-password"
             minLength={MIN_PASSWORD_LENGTH}
             maxLength={128}
@@ -56,8 +57,7 @@ export function SetNewPassword({ onDone }: { onDone: () => void }) {
           Повторите пароль
           <input
             type="password"
-            value={repeat}
-            onChange={(event) => setRepeat(event.target.value)}
+            name="repeat"
             autoComplete="new-password"
             minLength={MIN_PASSWORD_LENGTH}
             maxLength={128}

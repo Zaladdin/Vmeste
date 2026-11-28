@@ -359,6 +359,35 @@ describe("Codex account recognition runner", () => {
     ).rejects.toThrow(/изображени|папк|пут/);
     expect(calls).toHaveLength(0);
   });
+  it("uses the recognition model from the environment over config.toml", async () => {
+    vi.stubEnv("VMESTE_CODEX_MODEL", "gpt-6-luna");
+    vi.stubEnv("VMESTE_CODEX_REASONING", "medium");
+    await run();
+    expect(calls[1].args).toContain('model="gpt-6-luna"');
+    expect(calls[1].args).toContain('model_reasoning_effort="medium"');
+    expect(calls[1].args).not.toContain('model="gpt-6.1-sol"');
+  });
+  it("rejects a malformed recognition model before starting Codex", async () => {
+    vi.stubEnv("VMESTE_CODEX_MODEL", "bad model; rm");
+    await expect(run()).rejects.toThrow(/VMESTE_CODEX_MODEL/);
+    expect(calls).toHaveLength(0);
+  });
+  it("explains a model the ChatGPT login does not offer", async () => {
+    scenarios[1] = {
+      stdout:
+        JSON.stringify({
+          type: "turn.failed",
+          error: {
+            message:
+              "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.",
+          },
+        }) + "\n",
+      code: 1,
+    };
+    const failure = await run().catch((error) => error);
+    expect(String(failure)).toMatch(/VMESTE_CODEX_MODEL/);
+    expect(String(failure)).not.toContain("gpt-6.2-sol");
+  });
   it("does not pick a model from a profile section", async () => {
     await writeFile(
       path.join(home, "config.toml"),

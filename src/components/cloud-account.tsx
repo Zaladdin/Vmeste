@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
   CLOUD_CONFIGURED,
@@ -104,7 +104,9 @@ export function CloudAccount({
     account.configured && !compact && !account.session,
   );
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  // The password stays only in the input itself (uncontrolled): React would
+  // otherwise mirror it into the value attribute of the page's HTML.
+  const passwordInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -124,6 +126,7 @@ export function CloudAccount({
         );
         return;
       }
+      const password = passwordInput.current?.value ?? "";
       const response =
         mode === "signin"
           ? await sdk.auth.signInWithPassword({ email: email.trim(), password })
@@ -135,7 +138,7 @@ export function CloudAccount({
               },
             });
       if (response.error) throw new Error(authErrorText(response.error.code));
-      setPassword("");
+      if (passwordInput.current) passwordInput.current.value = "";
       if (mode === "signup" && !response.data.session)
         setNotice(
           "Проверьте почту: подтвердите адрес по ссылке из письма, затем войдите здесь.",
@@ -178,7 +181,6 @@ export function CloudAccount({
       const { error: failure } = await sdk.auth.signOut({ scope: "local" });
       if (failure) throw new Error("Не удалось выйти. Попробуйте ещё раз.");
       setNotice("");
-      setPassword("");
     } catch (failure) {
       setError(
         failure instanceof Error ? failure.message : "Не удалось выйти.",
@@ -299,8 +301,8 @@ export function CloudAccount({
                 Пароль
                 <input
                   type="password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  ref={passwordInput}
+                  name="password"
                   autoComplete={
                     mode === "signup" ? "new-password" : "current-password"
                   }

@@ -29,6 +29,7 @@ export function MoreMenu({
   offlineReady,
   backupText,
   backupNeeded,
+  syncText,
   onClose,
   onNavigate,
   onAddEvent,
@@ -52,6 +53,8 @@ export function MoreMenu({
   /** Status of the trip's last full backup, if there is anything to back up. */
   backupText?: string;
   backupNeeded?: boolean;
+  /** Sync status between this account's devices, if sync is active. */
+  syncText?: string;
   onClose: () => void;
   onNavigate: (tab: AtlasTab) => void;
   onAddEvent: () => void;
@@ -149,7 +152,9 @@ export function MoreMenu({
       </div>
       <p className="atlas-storage-note">
         <Laptop size={16} />
-        План и оригиналы документов хранятся в этом браузере.{" "}
+        {syncText
+          ? `${syncText} Оригиналы документов хранятся в этом браузере. `
+          : "План и оригиналы документов хранятся в этом браузере. "}
         {backupText ? `${backupText} ` : ""}
         {offlineReady
           ? "Оболочка приложения сохранена. Для проверки входа и карты нужен интернет."
@@ -241,11 +246,12 @@ export function AboutDialog({
           документы: храните её в надёжном месте.
         </p>
         <p>
-          Участников можно пригласить в комнату с общим планом. Личные поездки
-          автоматически между устройствами пока не синхронизируются. Билеты и
-          бронь отеля распознаются при загрузке. Основной способ — через
-          локальный Codex CLI с твоим аккаунтом и его лимитами. Для этого нужен
-          интернет; результат сохраняется здесь.
+          Участников можно пригласить в комнату с общим планом. Поездки, события
+          и расходы синхронизируются между вашими устройствами, когда в Supabase
+          включена синхронизация; файлы документов пока остаются в браузере, где
+          их загрузили. Билеты и бронь отеля распознаются при загрузке. Основной
+          способ — через локальный Codex CLI с твоим аккаунтом и его лимитами.
+          Для этого нужен интернет; результат сохраняется здесь.
         </p>
         <p>
           {offlineReady

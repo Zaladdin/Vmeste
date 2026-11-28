@@ -16,6 +16,7 @@ import {
 import { MAX_REMEMBERED_PLACES } from "./atlas-map";
 import { parseSelfChoice, type SelfChoice } from "./my-events";
 import { parseBackupInfo, type BackupInfo } from "./backup-reminder";
+import { LocalChangedError, parseSyncState, type SyncState } from "./sync";
 import {
   buildImportPlan,
   recognitionResponseSchema,
@@ -27,6 +28,7 @@ const REMEMBERED_PLACES_KEY = "remembered-places";
 const ROOM_COPIES_KEY = "room-copies";
 const SELF_CHOICES_KEY = "self-choices";
 const BACKUPS_KEY = "backups";
+const SYNC_STATE_KEY = "sync-state";
 
 /** Raised when a save is based on an outdated copy of the trip. */
 export class TripConflictError extends Error {
@@ -110,6 +112,83 @@ export function createAccountStorage(userId: string) {
       (a, b) =>
         a.startDate.localeCompare(b.startDate) ||
         a.title.localeCompare(b.title, "ru"),
+    );
+  }
+
+  /**
+   * Store a trip received from another device as is. Document links to events
+   * or people that no longer exist in it are dropped so documents stay valid.
+   */
+  async function applyRemoteTrip(
+    trip: Trip,
+    expected: number | null,
+  ): Promise<Trip> {
+    const parsed = parseTrip(trip);
+    const db = await database();
+    const transaction = db.transaction(["trips", "documents"], "readwrite");
+    void transaction.done.catch(() => undefined);
+    try {
+      const trips = transaction.objectStore("trips");
+      const current = await trips.get(parsed.id);
+      // A local save since sync looked at the trip wins: sync retries later.
+      if (
+        expected === null
+          ? current !== undefined
+          : (current?.revision ?? 0) !== expected || current === undefined
+      )
+        throw new LocalChangedError();
+      const validated = nextRevision(parsed, current);
+      await trips.put(validated);
+      const events = new Set(validated.events.map((event) => event.id));
+      const members = new Set(validated.members.map((member) => member.id));
+      const documents = transaction.objectStore("documents");
+      for (const document of await documents
+        .index("by-trip")
+        .getAll(parsed.id)) {
+        const eventIds = document.eventIds?.filter((id) => events.has(id));
+        const people = document.people?.filter((p) => members.has(p.memberId));
+        const eventId =
+          document.eventId && events.has(document.eventId)
+            ? document.eventId
+            : eventIds?.[0];
+        if (
+          eventIds?.length === document.eventIds?.length &&
+          people?.length === document.people?.length &&
+          eventId === document.eventId
+        )
+          continue;
+        const { eventId: _old, ...rest } = document;
+        await documents.put({
+          ...rest,
+          ...(eventId ? { eventId } : {}),
+          ...(eventIds ? { eventIds } : {}),
+          ...(people ? { people } : {}),
+        });
+      }
+      await transaction.done;
+      return validated;
+    } catch (error) {
+      try {
+        transaction.abort();
+      } catch {
+        /* Already aborted. */
+      }
+      await transaction.done.catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async function getSyncState(): Promise<SyncState> {
+    const db = await database();
+    return parseSyncState(await db.get("settings", SYNC_STATE_KEY));
+  }
+
+  async function setSyncState(state: SyncState): Promise<void> {
+    const db = await database();
+    await db.put(
+      "settings",
+      parseSyncState(state) as unknown as Record<string, unknown>,
+      SYNC_STATE_KEY,
     );
   }
 
@@ -523,6 +602,29 @@ export function createAccountStorage(userId: string) {
       await tx.done.catch(() => undefined);
       throw error;
     }
+  }
+
+  /** Delete for sync, only if the trip was not edited since sync saw it. */
+  async function removeTripIfUnchanged(
+    id: string,
+    expected: number,
+  ): Promise<void> {
+    const db = await database();
+    const transaction = db.transaction(["trips", "documents"], "readwrite");
+    void transaction.done.catch(() => undefined);
+    const current = await transaction.objectStore("trips").get(id);
+    if (current && (current.revision ?? 0) !== expected) {
+      transaction.abort();
+      await transaction.done.catch(() => undefined);
+      throw new LocalChangedError();
+    }
+    const documents = transaction.objectStore("documents");
+    const keys = await documents.index("by-trip").getAllKeys(id);
+    await Promise.all([
+      transaction.objectStore("trips").delete(id),
+      ...keys.map((key) => documents.delete(key)),
+    ]);
+    await transaction.done;
   }
 
   async function removeTrip(id: string): Promise<void> {
@@ -1017,12 +1119,16 @@ export function createAccountStorage(userId: string) {
     setSelfChoice,
     getBackupInfo,
     updateBackupInfo,
+    applyRemoteTrip,
+    getSyncState,
+    setSyncState,
     confirmDocumentPeople,
     mergePeople,
     loadTrips,
     tripSnapshot,
     restoreTripCopy,
     removeTrip,
+    removeTripIfUnchanged,
     saveDocument,
     listDocuments,
     getDocument,

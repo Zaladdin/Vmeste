@@ -38,6 +38,7 @@ import {
 } from "./workspace-dialogs";
 import { useOfflineShell } from "./use-offline-shell";
 import { useSelfChoice } from "./use-self-choice";
+import { syncStatusText, useTripSync } from "./use-trip-sync";
 import { openDocument } from "@/lib/open-document";
 import { downloadBlob } from "@/lib/download";
 import { tripCalendar } from "@/lib/ics";
@@ -416,6 +417,26 @@ function TravelWorkspace() {
         ),
     },
   });
+  const sync = useTripSync({
+    userId: account.session?.user.id,
+    trips,
+    storage,
+    saving: mutation,
+    onChanged: async () => {
+      const items = sortTrips(await loadTrips());
+      setTrips(items);
+      // The open trip was deleted elsewhere, or trips arrived on an empty device.
+      if (!items.some((item) => item.id === activeIdRef.current)) {
+        const next = pickCurrentTrip(items, localToday());
+        activate(next?.id ?? "");
+        setDate(next ? initialAtlasDay(next) : "");
+      }
+    },
+    onConflicts: (titles) =>
+      setToast(
+        `«${titles[0]}» изменили на двух устройствах. Ваша версия сохранена отдельной копией.`,
+      ),
+  });
   const days = trip ? daysOfTrip(trip.startDate, trip.endDate) : [];
   const selectedDate = days.includes(date) ? date : (trip?.startDate ?? "");
 
@@ -689,6 +710,7 @@ function TravelWorkspace() {
           busy={busy}
           offlineReady={offlineReady}
           backupText={backup?.text || undefined}
+          syncText={syncStatusText(sync)}
           backupNeeded={Boolean(
             backup && backup.level !== "fresh" && backup.level !== "empty",
           )}

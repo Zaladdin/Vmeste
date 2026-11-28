@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { createAccountStorage, TripConflictError } from "./storage";
+import { LocalChangedError } from "./sync";
 const {
   saveTrip,
   loadTrips,
@@ -224,5 +225,68 @@ describe("backup info per trip", () => {
       snoozedUntil: 500,
     });
     expect(await own.getBackupInfo("trip-b")).toEqual({});
+  });
+});
+
+describe("applying a trip from another device", () => {
+  it("stores it without a conflict check and drops links to removed events", async () => {
+    const own = createAccountStorage("77777777-7777-4777-8777-777777777777");
+    const saved = await own.saveTrip({ ...sampleTrip, id: "synced" });
+    const [first, second] = saved.events;
+    await own.saveDocument({
+      id: "ticket",
+      tripId: "synced",
+      eventId: first.id,
+      eventIds: [first.id, second.id],
+      name: "ticket.pdf",
+      type: "application/pdf",
+      size: 3,
+      blob: new Blob(["pdf"], { type: "application/pdf" }),
+    });
+    const { revision: _r, ...plan } = saved;
+    const applied = await own.applyRemoteTrip(
+      {
+        ...plan,
+        title: "С другого устройства",
+        events: saved.events.filter((event) => event.id !== first.id),
+      },
+      saved.revision ?? 0,
+    );
+    expect(applied.revision).toBe((saved.revision ?? 0) + 1);
+    const doc = await own.getDocument("ticket");
+    expect(doc?.eventIds).toEqual([second.id]);
+    expect(doc?.eventId).toBe(second.id);
+  });
+  it("keeps the sync state per account", async () => {
+    const own = createAccountStorage("88888888-8888-4888-8888-888888888888");
+    expect(await own.getSyncState()).toEqual({ trips: {} });
+    await own.setSyncState({
+      lastPulledAt: "2027-01-01T00:00:00Z",
+      trips: { a: { cloudRevision: 1, localRevision: 2 } },
+    });
+    expect((await own.getSyncState()).trips.a.cloudRevision).toBe(1);
+  });
+});
+
+describe("sync writes respect local saves", () => {
+  it("refuses to apply or delete when the trip changed since sync saw it", async () => {
+    const own = createAccountStorage("99999999-9999-4999-8999-999999999999");
+    const saved = await own.saveTrip({ ...sampleTrip, id: "raced" });
+    const { revision: _r, ...plan } = saved;
+    await expect(
+      own.applyRemoteTrip(
+        { ...plan, title: "Старое" },
+        (saved.revision ?? 0) - 1,
+      ),
+    ).rejects.toBeInstanceOf(LocalChangedError);
+    await expect(own.applyRemoteTrip(plan, null)).rejects.toBeInstanceOf(
+      LocalChangedError,
+    );
+    await expect(
+      own.removeTripIfUnchanged("raced", (saved.revision ?? 0) + 7),
+    ).rejects.toBeInstanceOf(LocalChangedError);
+    expect((await own.loadTrips()).map((t) => t.title)).toEqual([saved.title]);
+    await own.removeTripIfUnchanged("raced", saved.revision ?? 0);
+    expect(await own.loadTrips()).toEqual([]);
   });
 });

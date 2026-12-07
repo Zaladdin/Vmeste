@@ -24,6 +24,7 @@ import { createBackup, restoreBackup } from "@/lib/backup";
 import { AppAccess } from "./app-access";
 import { useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
+import { PeopleDirectoryView } from "./people-directory";
 import { MineFilter } from "./mine-filter";
 import { Expenses } from "./expenses";
 import { PlanPanel } from "./plan-panel";
@@ -108,6 +109,7 @@ function TravelWorkspace() {
   const [toast, setToast] = useState("");
   const [panelExpanded, setPanelExpanded] = useState(false);
   const [roomsOpen, setRoomsOpen] = useState(false);
+  const [peopleOpen, setPeopleOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const offlineReady = useOfflineShell();
   const importInput = useRef<HTMLInputElement>(null);
@@ -693,6 +695,18 @@ function TravelWorkspace() {
           />
         </Dialog>
       ) : null}
+      {peopleOpen ? (
+        <Dialog title="Все участники" onClose={() => setPeopleOpen(false)} wide>
+          <PeopleDirectoryView
+            onOpenTrip={(tripId) => {
+              if (!trips.some((item) => item.id === tripId)) return;
+              setPeopleOpen(false);
+              activate(tripId);
+              navigate("plan");
+            }}
+          />
+        </Dialog>
+      ) : null}
       {editor?.type === "account" ? (
         <AccountMenu
           account={account}
@@ -720,6 +734,10 @@ function TravelWorkspace() {
           onTripSettings={() => trip && setEditor({ type: "trip", item: trip })}
           onNewTrip={() => setEditor({ type: "trip" })}
           onRooms={openRooms}
+          onPeople={() => {
+            setEditor(null);
+            setPeopleOpen(true);
+          }}
           onExportPlan={() => {
             setEditor(null);
             download();

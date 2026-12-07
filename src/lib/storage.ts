@@ -18,6 +18,12 @@ import { parseSelfChoice, type SelfChoice } from "./my-events";
 import { parseBackupInfo, type BackupInfo } from "./backup-reminder";
 import { LocalChangedError, parseSyncState, type SyncState } from "./sync";
 import {
+  parseDirectory,
+  reconcileDirectory,
+  type DocumentNames,
+  type PeopleDirectory,
+} from "./people-directory";
+import {
   buildImportPlan,
   recognitionResponseSchema,
   type ImportOptions,
@@ -29,6 +35,13 @@ const ROOM_COPIES_KEY = "room-copies";
 const SELF_CHOICES_KEY = "self-choices";
 const BACKUPS_KEY = "backups";
 const SYNC_STATE_KEY = "sync-state";
+const PEOPLE_DIRECTORY_KEY = "people-directory";
+
+export interface PeopleSnapshot {
+  directory: PeopleDirectory;
+  trips: Trip[];
+  documentNames: DocumentNames;
+}
 
 /** Raised when a save is based on an outdated copy of the trip. */
 export class TripConflictError extends Error {
@@ -190,6 +203,98 @@ export function createAccountStorage(userId: string) {
       parseSyncState(state) as unknown as Record<string, unknown>,
       SYNC_STATE_KEY,
     );
+  }
+
+  /**
+   * The account's people directory, brought in line with the stored trips in
+   * the same transaction, plus the names confirmed on documents.
+   */
+  async function loadPeopleDirectory(): Promise<PeopleSnapshot> {
+    const db = await database();
+    const tx = db.transaction(["trips", "documents", "settings"], "readwrite");
+    void tx.done.catch(() => undefined);
+    try {
+      const trips = (await tx.objectStore("trips").getAll()).map(parseTrip);
+      const stored = parseDirectory(
+        await tx.objectStore("settings").get(PEOPLE_DIRECTORY_KEY),
+      );
+      const { directory, changed } = reconcileDirectory(
+        stored,
+        trips,
+        Date.now(),
+      );
+      const saved = changed
+        ? { ...directory, revision: directory.revision + 1 }
+        : directory;
+      if (changed)
+        await tx
+          .objectStore("settings")
+          .put(
+            saved as unknown as Record<string, unknown>,
+            PEOPLE_DIRECTORY_KEY,
+          );
+      const documentNames = (
+        await tx.objectStore("documents").getAll()
+      ).flatMap((document) =>
+        (document.people ?? []).map((person) => ({
+          tripId: document.tripId,
+          memberId: person.memberId,
+          name: person.name,
+        })),
+      );
+      await tx.done;
+      return { directory: saved, trips, documentNames };
+    } catch (error) {
+      try {
+        tx.abort();
+      } catch {
+        /* Already aborted. */
+      }
+      await tx.done.catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Apply one explicit change (merge, undo, edit) to the directory. Rejected
+   * if another tab changed it since `expectedRevision` was read.
+   */
+  async function changePeopleDirectory(
+    expectedRevision: number,
+    change: (directory: PeopleDirectory) => PeopleDirectory,
+  ): Promise<PeopleDirectory> {
+    const db = await database();
+    const tx = db.transaction(["trips", "settings"], "readwrite");
+    void tx.done.catch(() => undefined);
+    try {
+      const settings = tx.objectStore("settings");
+      const stored = parseDirectory(await settings.get(PEOPLE_DIRECTORY_KEY));
+      if (stored.revision !== expectedRevision)
+        throw new Error(
+          "Список участников изменился в другой вкладке. Обновлён свежий список — повторите действие.",
+        );
+      const trips = (await tx.objectStore("trips").getAll()).map(parseTrip);
+      const now = Date.now();
+      const { directory } = reconcileDirectory(change(stored), trips, now);
+      const saved = parseDirectory({
+        ...directory,
+        revision: stored.revision + 1,
+      });
+      await settings.put(
+        saved as unknown as Record<string, unknown>,
+        PEOPLE_DIRECTORY_KEY,
+      );
+      await tx.done;
+      return saved;
+    } catch (error) {
+      try {
+        tx.abort();
+      } catch {
+        /* Already aborted. */
+      }
+      await tx.done.catch(() => undefined);
+      throw error;
+    }
   }
 
   /** Save an edited copy; rejects it if the stored trip changed meanwhile. */
@@ -1124,6 +1229,8 @@ export function createAccountStorage(userId: string) {
     setSyncState,
     confirmDocumentPeople,
     mergePeople,
+    loadPeopleDirectory,
+    changePeopleDirectory,
     loadTrips,
     tripSnapshot,
     restoreTripCopy,

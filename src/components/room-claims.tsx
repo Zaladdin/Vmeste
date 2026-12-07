@@ -4,6 +4,7 @@ import { useState } from "react";
 import { UserCheck } from "lucide-react";
 import { matchLevelLabels } from "@/lib/person-match";
 import {
+  canManageRoom,
   claimRoomPerson,
   resolveRoomClaim,
   type TripRoom,
@@ -145,7 +146,7 @@ export function SelfClaim({
   );
 }
 
-/** For the organizer: open "this is me" requests to confirm or decline. */
+/** For the organizer and admins: others' "this is me" requests to confirm or decline. */
 export function ClaimRequests({
   room,
   userId,
@@ -157,12 +158,13 @@ export function ClaimRequests({
   busy: boolean;
   onAction: RoomAction;
 }) {
-  if (room.owner_id !== userId || !room.claims?.length) return null;
+  const claims = (room.claims ?? []).filter((c) => c.user_id !== userId);
+  if (!canManageRoom(room, userId) || !claims.length) return null;
   return (
     <section className="room-claims" aria-label="Запросы «Это я»">
-      <h3>Запросы «Это я» · {room.claims.length}</h3>
+      <h3>Запросы «Это я» · {claims.length}</h3>
       <ul className="room-suggestions">
-        {room.claims.map((claim) => {
+        {claims.map((claim) => {
           const member = room.members.find((m) => m.user_id === claim.user_id);
           const person = room.trip.members.find(
             (p) => p.id === claim.person_id,

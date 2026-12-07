@@ -29,10 +29,20 @@ import {
   samePlan,
   type RoomSummary,
   type TripRoom,
+  canManageRoom,
+  removeAllRoomFiles,
+  roomRole,
 } from "@/lib/room-client";
 import { Dialog } from "./dialog";
 import { CopyValue } from "./copy-value";
 import { ClaimRequests, SelfClaim } from "./room-claims";
+import {
+  MemberRole,
+  RoomFiles,
+  RoomLog,
+  canRemoveMember,
+  roleDescriptions,
+} from "./room-admin";
 import { RoomConfirmation } from "./room-confirmation";
 import "./rooms.css";
 
@@ -240,6 +250,7 @@ export function RoomsHub({
     setBusy(false);
   }
   const owner = room?.owner_id === userId;
+  const manager = room ? canManageRoom(room, userId) : false;
   const me = room?.members.find((member) => member.user_id === userId);
   const nameDraft = myName ?? me?.display_name ?? "";
   const unpublished = Boolean(
@@ -458,9 +469,7 @@ export function RoomsHub({
             {notice ? <p role="status">{notice}</p> : null}
             <p className="room-role">
               <ShieldCheck size={17} />
-              {owner
-                ? "Вы — организатор. Только вы меняете общий план и привязки участников."
-                : "Общий план для участников комнаты. Личные поездки других аккаунтов недоступны."}
+              {roleDescriptions[roomRole(room, userId) ?? "viewer"]}
             </p>
             <CopyValue label="ID комнаты" value={room.id} />
             <p className="muted">
@@ -478,35 +487,34 @@ export function RoomsHub({
                 <RefreshCw size={16} />
                 Обновить комнату
               </button>
+              {manager ? (
+                <button
+                  className="button secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(
+                      async () => {
+                        const result = await rotateRoomInvite(userId, room.id);
+                        return {
+                          ...result,
+                          room: await readRoom(userId, room.id),
+                        };
+                      },
+                      (value) => {
+                        showRoom(value.room);
+                        setInvite(value.invite_code);
+                        setNotice(
+                          "Новый код готов. Прежний код больше не действует.",
+                        );
+                      },
+                    )
+                  }
+                >
+                  Новый код приглашения
+                </button>
+              ) : null}
               {owner ? (
                 <>
-                  <button
-                    className="button secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      void run(
-                        async () => {
-                          const result = await rotateRoomInvite(
-                            userId,
-                            room.id,
-                          );
-                          return {
-                            ...result,
-                            room: await readRoom(userId, room.id),
-                          };
-                        },
-                        (value) => {
-                          showRoom(value.room);
-                          setInvite(value.invite_code);
-                          setNotice(
-                            "Новый код готов. Прежний код больше не действует.",
-                          );
-                        },
-                      )
-                    }
-                  >
-                    Новый код приглашения
-                  </button>
                   {trip?.id === room.trip.id ? (
                     <button
                       className={`button ${unpublished ? "primary" : "secondary"}`}
@@ -625,8 +633,8 @@ export function RoomsHub({
             <h3>Люди из поездки</h3>
             <p>
               У каждого человека свой ID. Участник отмечает себя кнопкой «Это
-              я», организатор подтверждает; организатор может и сам связать
-              человека с аккаунтом после входа этого аккаунта в комнату.
+              я», организатор или администратор подтверждает; они же могут сами
+              связать человека с аккаунтом после входа этого аккаунта в комнату.
             </p>
             <div className="room-people">
               {room.trip.members.map((person) => {
@@ -643,7 +651,7 @@ export function RoomsHub({
                     ) : (
                       <p className="muted">Аккаунт пока не связан.</p>
                     )}
-                    {owner ? (
+                    {manager ? (
                       <div className="room-link">
                         <label>
                           Аккаунт для {person.name}
@@ -714,7 +722,14 @@ export function RoomsHub({
                     {member.user_id === userId ? " · Вы" : ""}
                   </strong>
                   <CopyValue label="ID аккаунта" value={member.user_id} />
-                  {owner && member.user_id !== userId ? (
+                  <MemberRole
+                    room={room}
+                    userId={userId}
+                    memberId={member.user_id}
+                    busy={busy}
+                    onAction={roomAction}
+                  />
+                  {canRemoveMember(room, userId, member.user_id) ? (
                     <>
                       <button
                         className="text-button"
@@ -806,6 +821,14 @@ export function RoomsHub({
               Версия плана: {room.revision}. Оригиналы документов остаются
               личными.
             </p>
+            <RoomFiles
+              room={room}
+              userId={userId}
+              busy={busy}
+              onAction={roomAction}
+              onError={setRoomWarning}
+            />
+            <RoomLog room={room} userId={userId} />
             {owner ? (
               <>
                 <button
@@ -828,7 +851,10 @@ export function RoomsHub({
                     onCancel={cancelConfirmation}
                     onConfirm={() =>
                       void run(
-                        () => deleteRoom(userId, room.id),
+                        async () => {
+                          await removeAllRoomFiles(userId, room);
+                          await deleteRoom(userId, room.id);
+                        },
                         () => {
                           closeRoom();
                           setNotice(

@@ -64,7 +64,7 @@ select set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222'
 select public.claim_trip_room_person(:'room_id','person-b') as b_claim \gset
 select pg_temp.assert(jsonb_array_length(:'b_claim'::jsonb->'claims')=1,'B sees only own claim');
 select pg_temp.assert(:'b_claim'::jsonb->'claims'->0->>'user_id'='22222222-2222-4222-8222-222222222222','own claim is B');
-select pg_temp.assert((select count(*)=0 from public.trip_room_claims),'RLS hides claims table');
+select pg_temp.expect_error('select count(*) from public.trip_room_claims','42501');
 select pg_temp.expect_error(format('select public.resolve_trip_room_claim(%L,''22222222-2222-4222-8222-222222222222'',true,%s)',:'room_id',(:'b_claim'::jsonb->>'revision')),'ROOM_FORBIDDEN');
 select pg_temp.expect_error(format('insert into public.trip_room_claims(room_id,user_id,person_id) values(%L,''22222222-2222-4222-8222-222222222222'',''person-a'')',:'room_id'),'42501');
 

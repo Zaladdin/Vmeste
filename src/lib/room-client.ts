@@ -14,6 +14,43 @@ const summarySchema = z
     updated_at: timestamp,
   })
   .strict();
+const fileSchema = z
+  .object({
+    id: uuid,
+    path: z.string().min(1).max(200),
+    name: z.string().trim().min(1).max(200),
+    size: z.number().int().min(1).max(20_971_520),
+    mime: z.enum(["application/pdf", "image/jpeg", "image/png", "image/webp"]),
+    uploaded_by: uuid,
+    created_at: timestamp,
+  })
+  .strict();
+export const ROOM_LOG_ACTIONS = [
+  "room_created",
+  "member_joined",
+  "member_left",
+  "member_removed",
+  "role_changed",
+  "person_linked",
+  "person_unlinked",
+  "claim_made",
+  "claim_closed",
+  "plan_published",
+  "invite_rotated",
+  "file_added",
+  "file_removed",
+] as const;
+const logEntrySchema = z
+  .object({
+    id: z.number().int().positive(),
+    actor: uuid.nullable(),
+    action: z.enum(ROOM_LOG_ACTIONS),
+    subject: uuid.nullable(),
+    person_id: z.string().max(100).nullable(),
+    details: z.record(z.string(), z.unknown()),
+    created_at: timestamp,
+  })
+  .strict();
 const roomSchema = z
   .object({
     id: uuid,
@@ -35,6 +72,8 @@ const roomSchema = z
               .max(60)
               .nullable()
               .optional(),
+            // Present once the room-roles migration is applied.
+            role: z.enum(["owner", "admin", "viewer"]).optional(),
           })
           .strict(),
       )
@@ -60,6 +99,8 @@ const roomSchema = z
       )
       .max(50)
       .optional(),
+    // Present once the room-roles migration is applied.
+    files: z.array(fileSchema).max(100).optional(),
   })
   .strict();
 const inviteSchema = z
@@ -67,6 +108,19 @@ const inviteSchema = z
   .strict();
 
 export type RoomSummary = z.infer<typeof summarySchema>;
+export type RoomFile = z.infer<typeof fileSchema>;
+export type RoomLogEntry = z.infer<typeof logEntrySchema>;
+export type RoomRole = "owner" | "admin" | "viewer";
+/** Shared files: PDF and images up to 20 MiB, as the Storage bucket allows. */
+export const ROOM_FILE_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+export const MAX_ROOM_FILE_BYTES = 20_971_520;
+const ROOM_FILES_BUCKET = "room-files";
+const SIGNED_URL_SECONDS = 60;
 export type TripRoom = Omit<z.infer<typeof roomSchema>, "trip"> & {
   trip: Trip;
 };
@@ -95,6 +149,12 @@ const messages = {
     "Имена в комнате ещё не включены: примените миграцию room_member_names в Supabase.",
   ROOM_CLAIMS_NOT_READY:
     "Запросы «Это я» ещё не включены: примените миграцию room_claims в Supabase.",
+  ROOM_ROLES_NOT_READY:
+    "Роли, журнал и файлы ещё не включены: примените миграцию room_roles_audit в Supabase.",
+  ROOM_INVALID_ROLE: "Эту роль назначить нельзя.",
+  ROOM_INVALID_FILE: "Можно добавить PDF, JPG, PNG или WebP размером до 20 МБ.",
+  ROOM_FILE_FAILED:
+    "Не удалось передать файл. Проверьте интернет и настройку хранилища room-files.",
   ROOM_UNAVAILABLE:
     "Не удалось связаться с комнатой. Проверьте интернет и повторите действие.",
 } as const;
@@ -151,22 +211,31 @@ function safeRpcFailure(error: unknown): never {
   return fail("ROOM_UNAVAILABLE");
 }
 
+type CloudSdk = NonNullable<ReturnType<typeof getCloudClient>>;
+
+/** The SDK and token of the signed-in account, checked to be `userId`. */
+async function verified(
+  userId: string,
+): Promise<{ sdk: CloudSdk; token: string }> {
+  if (!uuid.safeParse(userId).success) fail("ROOM_AUTH_REQUIRED");
+  const sdk = getCloudClient();
+  if (!sdk) fail("ROOM_NOT_READY");
+  const session = await sdk.auth.getSession();
+  const token = session.data.session?.access_token;
+  if (session.error || !token) fail("ROOM_AUTH_REQUIRED");
+  const user = await sdk.auth.getUser(token);
+  if (user.error || user.data.user?.id !== userId) fail("ROOM_AUTH_REQUIRED");
+  return { sdk, token };
+}
+
 /** Pin the verified token: a later SDK account switch cannot send A's plan as B. */
 async function rpc(
   userId: string,
   name: string,
   args: Record<string, unknown> = {},
 ): Promise<unknown> {
-  if (!uuid.safeParse(userId).success) fail("ROOM_AUTH_REQUIRED");
-  const sdk = getCloudClient();
-  if (!sdk) fail("ROOM_NOT_READY");
   try {
-    const session = await sdk.auth.getSession();
-    const token = session.data.session?.access_token;
-    if (session.error || !token) fail("ROOM_AUTH_REQUIRED");
-    const verified = await sdk.auth.getUser(token);
-    if (verified.error || verified.data.user?.id !== userId)
-      fail("ROOM_AUTH_REQUIRED");
+    const { sdk, token } = await verified(userId);
     const response = await sdk
       .rpc(name, args)
       .setHeader("Authorization", `Bearer ${token}`);
@@ -176,6 +245,25 @@ async function rpc(
     if (error instanceof RoomClientError) throw error;
     return fail("ROOM_UNAVAILABLE");
   }
+}
+
+/** A member's role; without the roles migration everyone but the organizer reads. */
+export function roomRole(
+  room: Pick<TripRoom, "owner_id" | "members">,
+  userId: string,
+): RoomRole | null {
+  if (room.owner_id === userId) return "owner";
+  const member = room.members.find((item) => item.user_id === userId);
+  if (!member) return null;
+  return member.role === "admin" ? "admin" : "viewer";
+}
+/** Organizer and admins link people, confirm requests and manage files. */
+export function canManageRoom(
+  room: Pick<TripRoom, "owner_id" | "members">,
+  userId: string,
+): boolean {
+  const role = roomRole(room, userId);
+  return role === "owner" || role === "admin";
 }
 
 function checkedRoom(
@@ -209,8 +297,16 @@ function checkedRoom(
       (claim) =>
         !members.has(claim.user_id) ||
         !people.has(claim.person_id) ||
-        (room.owner_id !== userId && claim.user_id !== userId),
-    )
+        (!canManageRoom(room, userId) && claim.user_id !== userId),
+    ) ||
+    room.members.some(
+      (member) =>
+        member.role !== undefined &&
+        (member.role === "owner") !== (member.user_id === room.owner_id),
+    ) ||
+    new Set(room.files?.map((file) => file.id)).size !==
+      (room.files?.length ?? 0) ||
+    room.files?.some((file) => file.path !== `${room.id}/${file.id}`)
   )
     fail("ROOM_INVALID_RESPONSE");
   return room;
@@ -218,6 +314,11 @@ function checkedRoom(
 function checkedOwnerRoom(data: unknown, userId: string, roomId?: string) {
   const room = checkedRoom(data, userId, roomId);
   if (room.owner_id !== userId) fail("ROOM_INVALID_RESPONSE");
+  return room;
+}
+function checkedManagerRoom(data: unknown, userId: string, roomId: string) {
+  const room = checkedRoom(data, userId, roomId);
+  if (!canManageRoom(room, userId)) fail("ROOM_INVALID_RESPONSE");
   return room;
 }
 
@@ -304,7 +405,7 @@ export async function linkRoomPerson(
 ): Promise<TripRoom> {
   if (!z.string().min(1).max(100).safeParse(personId).success)
     fail("ROOM_INVALID_TRIP");
-  return checkedOwnerRoom(
+  return checkedManagerRoom(
     await rpc(userId, "link_trip_room_person", {
       p_room_id: validId(roomId),
       p_person_id: personId,
@@ -335,7 +436,7 @@ export async function removeRoomMember(
   roomId: string,
   targetUserId: string,
 ): Promise<TripRoom> {
-  return checkedOwnerRoom(
+  return checkedManagerRoom(
     await rpc(userId, "remove_trip_room_member", {
       p_room_id: validId(roomId),
       p_user_id: validId(targetUserId),
@@ -394,7 +495,7 @@ export async function resolveRoomClaim(
   expectedRevision: number,
 ): Promise<TripRoom> {
   try {
-    return checkedOwnerRoom(
+    return checkedManagerRoom(
       await rpc(userId, "resolve_trip_room_claim", {
         p_room_id: validId(roomId),
         p_user_id: validId(claimantId),
@@ -430,6 +531,186 @@ export async function setRoomDisplayName(
     if (error instanceof RoomClientError && error.code === "ROOM_NOT_READY")
       fail("ROOM_NAMES_NOT_READY");
     throw error;
+  }
+}
+
+function rolesNotReady(error: unknown): never {
+  if (error instanceof RoomClientError && error.code === "ROOM_NOT_READY")
+    fail("ROOM_ROLES_NOT_READY");
+  throw error;
+}
+
+/** The organizer makes a member an admin or a reader. */
+export async function setRoomMemberRole(
+  userId: string,
+  roomId: string,
+  memberId: string,
+  role: "admin" | "viewer",
+  expectedRevision: number,
+): Promise<TripRoom> {
+  if (role !== "admin" && role !== "viewer") fail("ROOM_INVALID_ROLE");
+  try {
+    return checkedOwnerRoom(
+      await rpc(userId, "set_trip_room_member_role", {
+        p_room_id: validId(roomId),
+        p_user_id: validId(memberId),
+        p_role: role,
+        p_expected_revision: validRevision(expectedRevision),
+      }),
+      userId,
+      roomId,
+    );
+  } catch (error) {
+    return rolesNotReady(error);
+  }
+}
+
+/** Organizer and admins: who did what in the room, newest first. */
+export async function readRoomLog(
+  userId: string,
+  roomId: string,
+): Promise<RoomLogEntry[]> {
+  try {
+    const parsed = z
+      .array(logEntrySchema)
+      .max(200)
+      .safeParse(
+        await rpc(userId, "read_trip_room_log", {
+          p_room_id: validId(roomId),
+          p_limit: 100,
+        }),
+      );
+    if (!parsed.success) fail("ROOM_INVALID_RESPONSE");
+    return parsed.data;
+  } catch (error) {
+    return rolesNotReady(error);
+  }
+}
+
+/** Whether a file may be shared in a room (type and size). */
+export function roomFileAllowed(file: { type: string; size: number }): boolean {
+  return (
+    (ROOM_FILE_TYPES as readonly string[]).includes(file.type) &&
+    file.size > 0 &&
+    file.size <= MAX_ROOM_FILE_BYTES
+  );
+}
+
+/**
+ * Organizer/admin: register the file, then upload it to the registered path
+ * of the private bucket. A failed upload removes the registration again.
+ */
+export async function addRoomFile(
+  userId: string,
+  roomId: string,
+  file: File,
+): Promise<TripRoom> {
+  const name = file.name.trim().slice(0, 200);
+  if (!roomFileAllowed(file) || !name || /[\\/\u0000-\u001f]/u.test(name))
+    fail("ROOM_INVALID_FILE");
+  let room: TripRoom;
+  try {
+    room = checkedManagerRoom(
+      await rpc(userId, "add_trip_room_file", {
+        p_room_id: validId(roomId),
+        p_name: name,
+        p_size: file.size,
+        p_mime: file.type,
+      }),
+      userId,
+      roomId,
+    );
+  } catch (error) {
+    return rolesNotReady(error);
+  }
+  const added = room.files
+    ?.filter((item) => item.name === name && item.uploaded_by === userId)
+    .at(-1);
+  if (!added) fail("ROOM_INVALID_RESPONSE");
+  try {
+    const { sdk } = await verified(userId);
+    const upload = await sdk.storage
+      .from(ROOM_FILES_BUCKET)
+      .upload(added.path, file, { contentType: file.type, upsert: false });
+    if (upload.error) throw upload.error;
+    return room;
+  } catch (error) {
+    await rpc(userId, "remove_trip_room_file", {
+      p_room_id: roomId,
+      p_file_id: added.id,
+    }).catch(() => undefined);
+    if (error instanceof RoomClientError) throw error;
+    return fail("ROOM_FILE_FAILED");
+  }
+}
+
+/** Organizer/admin: delete the stored object, then forget the file. */
+export async function removeRoomFile(
+  userId: string,
+  roomId: string,
+  file: RoomFile,
+): Promise<TripRoom> {
+  if (file.path !== `${validId(roomId)}/${validId(file.id)}`)
+    fail("ROOM_INVALID_FILE");
+  try {
+    const { sdk } = await verified(userId);
+    const removed = await sdk.storage
+      .from(ROOM_FILES_BUCKET)
+      .remove([file.path]);
+    if (removed.error) throw removed.error;
+  } catch (error) {
+    if (error instanceof RoomClientError) throw error;
+    fail("ROOM_FILE_FAILED");
+  }
+  try {
+    return checkedManagerRoom(
+      await rpc(userId, "remove_trip_room_file", {
+        p_room_id: roomId,
+        p_file_id: file.id,
+      }),
+      userId,
+      roomId,
+    );
+  } catch (error) {
+    return rolesNotReady(error);
+  }
+}
+
+/** Before deleting a room: drop its stored objects, which outlive the room. */
+export async function removeAllRoomFiles(
+  userId: string,
+  room: TripRoom,
+): Promise<void> {
+  const paths = (room.files ?? []).map((file) => file.path);
+  if (!paths.length) return;
+  try {
+    const { sdk } = await verified(userId);
+    const removed = await sdk.storage.from(ROOM_FILES_BUCKET).remove(paths);
+    if (removed.error) throw removed.error;
+  } catch (error) {
+    if (error instanceof RoomClientError) throw error;
+    fail("ROOM_FILE_FAILED");
+  }
+}
+
+/** Any member: a link to the file that stops working after a minute. */
+export async function roomFileLink(
+  userId: string,
+  roomId: string,
+  file: RoomFile,
+): Promise<string> {
+  if (file.path !== `${validId(roomId)}/${validId(file.id)}`)
+    fail("ROOM_INVALID_FILE");
+  try {
+    const { sdk } = await verified(userId);
+    const signed = await sdk.storage
+      .from(ROOM_FILES_BUCKET)
+      .createSignedUrl(file.path, SIGNED_URL_SECONDS, { download: file.name });
+    if (signed.error || !signed.data?.signedUrl) throw signed.error;
+    return signed.data.signedUrl;
+  } catch (error) {
+    if (error instanceof RoomClientError) throw error;
+    return fail("ROOM_FILE_FAILED");
   }
 }
 

@@ -260,3 +260,88 @@ p.room-self {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* Roles, shared files and the action log. */
+.room-member-role {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.room-member-role select {
+  max-width: 220px;
+}
+.room-files {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0;
+}
+.room-files h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.room-files p {
+  margin: 0;
+}
+.room-files > .button {
+  justify-self: start;
+}
+.room-file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.room-file-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.room-file-list li > .link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.room-file-list small {
+  color: var(--muted);
+  margin-right: auto;
+}
+.room-log {
+  margin: 18px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  background: var(--surface);
+}
+.room-log summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 650;
+}
+.room-log ol {
+  margin: 10px 0 0;
+  padding-left: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-sm);
+  max-height: 320px;
+  overflow-y: auto;
+}
+.room-log time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

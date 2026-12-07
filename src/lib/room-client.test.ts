@@ -25,6 +25,13 @@ import {
   RoomClientError,
   claimRoomPerson,
   resolveRoomClaim,
+  addRoomFile,
+  canManageRoom,
+  readRoomLog,
+  removeRoomFile,
+  roomFileLink,
+  roomRole,
+  setRoomMemberRole,
   samePlan,
   setRoomDisplayName,
 } from "./room-client";
@@ -343,5 +350,162 @@ describe("room claims", () => {
       p_accept: true,
       p_expected_revision: 1,
     });
+  });
+});
+
+describe("room roles, log and files", () => {
+  const storage = {
+    upload: vi.fn(),
+    remove: vi.fn(),
+    createSignedUrl: vi.fn(),
+  };
+  const fileId = "55555555-5555-4555-8555-555555555555";
+  const stored = {
+    id: fileId,
+    path: `${roomId}/${fileId}`,
+    name: "Booking.pdf",
+    size: 2048,
+    mime: "application/pdf" as const,
+    uploaded_by: member,
+    created_at: stamp,
+  };
+  const asMember = () =>
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: member } },
+      error: null,
+    });
+  const adminRoom = (files: unknown[] = []) => ({
+    ...room(),
+    members: [
+      { user_id: owner, joined_at: stamp, role: "owner" as const },
+      { user_id: member, joined_at: stamp, role: "admin" as const },
+    ],
+    files,
+  });
+  beforeEach(() => {
+    mocks.client.mockReturnValue({
+      auth: { getSession: mocks.getSession, getUser: mocks.getUser },
+      rpc: mocks.rpc,
+      storage: { from: () => storage },
+    });
+  });
+
+  it("tells roles apart, with readers by default before the migration", () => {
+    const value = adminRoom();
+    expect(roomRole(value, owner)).toBe("owner");
+    expect(roomRole(value, member)).toBe("admin");
+    expect(canManageRoom(room(), member)).toBe(false);
+    expect(roomRole(room(), crypto.randomUUID())).toBeNull();
+  });
+  it("lets an admin link people and see others' claims", async () => {
+    asMember();
+    respond({
+      ...adminRoom(),
+      claims: [
+        {
+          person_id: sampleTrip.members[0].id,
+          user_id: owner,
+          created_at: stamp,
+        },
+      ],
+    });
+    expect((await readRoom(member, roomId)).claims).toHaveLength(1);
+    respond({
+      ...adminRoom(),
+      links: [{ person_id: sampleTrip.members[0].id, user_id: member }],
+    });
+    await linkRoomPerson(member, roomId, sampleTrip.members[0].id, member, 1);
+  });
+  it("rejects a forged owner role or a file outside the room", async () => {
+    respond({
+      ...room(),
+      members: [
+        { user_id: owner, joined_at: stamp, role: "owner" },
+        { user_id: member, joined_at: stamp, role: "owner" },
+      ],
+    });
+    await expect(readRoom(owner, roomId)).rejects.toThrow(/ответ/);
+    respond(adminRoom([{ ...stored, path: `other/${fileId}` }]));
+    await expect(readRoom(owner, roomId)).rejects.toThrow(/ответ/);
+  });
+  it("sends role changes and reads the log", async () => {
+    respond(adminRoom());
+    await setRoomMemberRole(owner, roomId, member, "admin", 4);
+    expect(mocks.rpc).toHaveBeenCalledWith("set_trip_room_member_role", {
+      p_room_id: roomId,
+      p_user_id: member,
+      p_role: "admin",
+      p_expected_revision: 4,
+    });
+    respond([
+      {
+        id: 2,
+        actor: owner,
+        action: "role_changed",
+        subject: member,
+        person_id: null,
+        details: { role: "admin" },
+        created_at: stamp,
+      },
+    ]);
+    expect((await readRoomLog(owner, roomId))[0].action).toBe("role_changed");
+    respond([{ id: 1, action: "drop_table" }]);
+    await expect(readRoomLog(owner, roomId)).rejects.toThrow(/ответ/);
+  });
+  it("explains a missing roles migration", async () => {
+    respond(null, { code: "PGRST202" });
+    await expect(readRoomLog(owner, roomId)).rejects.toThrow(
+      /room_roles_audit/,
+    );
+  });
+  it("registers a file, uploads it to its path and undoes a failed upload", async () => {
+    asMember();
+    const file = new File(["%PDF"], "Booking.pdf", { type: "application/pdf" });
+    respond(adminRoom([{ ...stored, size: file.size }]));
+    storage.upload.mockResolvedValue({ data: {}, error: null });
+    await addRoomFile(member, roomId, file);
+    expect(storage.upload).toHaveBeenCalledWith(stored.path, file, {
+      contentType: "application/pdf",
+      upsert: false,
+    });
+    storage.upload.mockResolvedValue({
+      data: null,
+      error: { message: "denied" },
+    });
+    await expect(addRoomFile(member, roomId, file)).rejects.toThrow(
+      /передать файл/,
+    );
+    expect(mocks.rpc).toHaveBeenLastCalledWith("remove_trip_room_file", {
+      p_room_id: roomId,
+      p_file_id: fileId,
+    });
+  });
+  it("refuses other file types before any request", async () => {
+    const exe = new File(["MZ"], "setup.exe", {
+      type: "application/x-msdownload",
+    });
+    await expect(addRoomFile(owner, roomId, exe)).rejects.toThrow(/PDF/);
+    const sneaky = new File(["%PDF"], "../a.pdf", { type: "application/pdf" });
+    await expect(addRoomFile(owner, roomId, sneaky)).rejects.toThrow(/PDF/);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+  it("removes the object before the record and signs short links", async () => {
+    storage.remove.mockResolvedValue({ data: [], error: null });
+    respond(adminRoom());
+    await removeRoomFile(owner, roomId, stored);
+    expect(storage.remove).toHaveBeenCalledWith([stored.path]);
+    storage.createSignedUrl.mockResolvedValue({
+      data: { signedUrl: "https://example.test/signed" },
+      error: null,
+    });
+    expect(await roomFileLink(owner, roomId, stored)).toBe(
+      "https://example.test/signed",
+    );
+    expect(storage.createSignedUrl).toHaveBeenCalledWith(stored.path, 60, {
+      download: "Booking.pdf",
+    });
+    await expect(
+      roomFileLink(owner, roomId, { ...stored, path: "x/y" }),
+    ).rejects.toThrow(/PDF/);
   });
 });

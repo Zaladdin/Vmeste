@@ -30,6 +30,7 @@ import {
   type ImportOptions,
   type RecognitionResult,
 } from "./recognition";
+import { parseCityDirectory, type CityDirectory } from "./cities";
 
 const REMEMBERED_PLACES_KEY = "remembered-places";
 const ROOM_COPIES_KEY = "room-copies";
@@ -38,6 +39,15 @@ const BACKUPS_KEY = "backups";
 const SYNC_STATE_KEY = "sync-state";
 const PEOPLE_DIRECTORY_KEY = "people-directory";
 const PEOPLE_SYNC_KEY = "people-sync-state";
+const CITY_DIRECTORY_KEY = "city-directory";
+
+/** City joins changed in another tab since they were read. */
+export class CitiesChangedError extends Error {
+  constructor() {
+    super("Города изменились в другой вкладке. Откройте список заново.");
+    this.name = "CitiesChangedError";
+  }
+}
 
 /** The people directory changed (another tab or sync) since it was read. */
 export class PeopleChangedError extends Error {
@@ -304,6 +314,37 @@ export function createAccountStorage(userId: string) {
       await tx.done.catch(() => undefined);
       throw error;
     }
+  }
+
+  /** The user's city joins (spellings of one city). */
+  async function loadCityDirectory(): Promise<CityDirectory> {
+    const db = await database();
+    return parseCityDirectory(await db.get("settings", CITY_DIRECTORY_KEY));
+  }
+
+  /** Apply one join or split; rejected if another tab changed the joins. */
+  async function changeCityDirectory(
+    expectedRevision: number,
+    change: (directory: CityDirectory) => CityDirectory,
+  ): Promise<CityDirectory> {
+    const db = await database();
+    const tx = db.transaction("settings", "readwrite");
+    const stored = parseCityDirectory(await tx.store.get(CITY_DIRECTORY_KEY));
+    if (stored.revision !== expectedRevision) {
+      tx.abort();
+      await tx.done.catch(() => undefined);
+      throw new CitiesChangedError();
+    }
+    const saved = parseCityDirectory({
+      ...change(stored),
+      revision: stored.revision + 1,
+    });
+    await tx.store.put(
+      saved as unknown as Record<string, unknown>,
+      CITY_DIRECTORY_KEY,
+    );
+    await tx.done;
+    return saved;
   }
 
   /** Store a copy merged with another device's; sync retries on a local edit. */
@@ -1267,6 +1308,8 @@ export function createAccountStorage(userId: string) {
     mergePeople,
     loadPeopleDirectory,
     changePeopleDirectory,
+    loadCityDirectory,
+    changeCityDirectory,
     applyRemotePeople,
     getPeopleSyncState,
     setPeopleSyncState,

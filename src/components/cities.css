@@ -1,0 +1,109 @@
+/* Cities of all trips and one city's day. */
+.city-view h3 {
+  margin: 0 0 4px;
+  font-size: var(--text-xl, 1.4rem);
+}
+.city-view > .button {
+  justify-self: start;
+}
+.city-days {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.city-days button {
+  flex: none;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.city-days button:hover {
+  border-color: var(--accent-line);
+}
+.city-days button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.city-days button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+  font-weight: 650;
+}
+.city-day {
+  display: grid;
+  gap: 18px;
+}
+.city-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: var(--text-lg);
+}
+.city-section > p {
+  margin: 0;
+}
+.city-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.city-items > li {
+  display: grid;
+  grid-template-columns: minmax(64px, auto) 1fr auto;
+  align-items: start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.city-items > li.city-present {
+  display: block;
+  border-left: 4px solid var(--accent);
+}
+.city-items time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+.city-items span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.city-items small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.city-items small.city-inferred {
+  color: var(--warning-ink);
+}
+.city-join {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.city-join label {
+  display: grid;
+  gap: 4px;
+  min-width: min(100%, 260px);
+}
+@media (max-width: 560px) {
+  .city-items > li {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}

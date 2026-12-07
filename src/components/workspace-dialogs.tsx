@@ -2,6 +2,7 @@
 import {
   CalendarPlus,
   CircleHelp,
+  Building2,
   Contact,
   Download,
   FileText,
@@ -38,6 +39,7 @@ export function MoreMenu({
   onNewTrip,
   onRooms,
   onPeople,
+  onCities,
   onExportPlan,
   onExportCalendar,
   onBackup,
@@ -64,6 +66,7 @@ export function MoreMenu({
   onNewTrip: () => void;
   onRooms: () => void;
   onPeople: () => void;
+  onCities: () => void;
   onExportPlan: () => void;
   onExportCalendar: () => void;
   onBackup: () => void;
@@ -106,6 +109,10 @@ export function MoreMenu({
         <button onClick={onPeople}>
           <Contact size={20} />
           Все участники
+        </button>
+        <button onClick={onCities}>
+          <Building2 size={20} />
+          Города
         </button>
         <button onClick={onRooms}>
           <Users size={20} />

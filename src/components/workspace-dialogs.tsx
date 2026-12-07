@@ -4,6 +4,7 @@ import {
   CircleHelp,
   Building2,
   Contact,
+  UsersRound,
   Download,
   FileText,
   Laptop,
@@ -40,6 +41,7 @@ export function MoreMenu({
   onRooms,
   onPeople,
   onCities,
+  onGroup,
   onExportPlan,
   onExportCalendar,
   onBackup,
@@ -67,6 +69,7 @@ export function MoreMenu({
   onRooms: () => void;
   onPeople: () => void;
   onCities: () => void;
+  onGroup: () => void;
   onExportPlan: () => void;
   onExportCalendar: () => void;
   onBackup: () => void;
@@ -113,6 +116,10 @@ export function MoreMenu({
         <button onClick={onCities}>
           <Building2 size={20} />
           Города
+        </button>
+        <button onClick={onGroup}>
+          <UsersRound size={20} />
+          Обзор группы
         </button>
         <button onClick={onRooms}>
           <Users size={20} />

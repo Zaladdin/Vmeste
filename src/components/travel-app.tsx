@@ -26,6 +26,7 @@ import { useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
 import { PeopleDirectoryView } from "./people-directory";
 import { CitiesView } from "./cities-view";
+import { GroupOverviewView } from "./group-overview-view";
 import { MineFilter } from "./mine-filter";
 import { Expenses } from "./expenses";
 import { PlanPanel } from "./plan-panel";
@@ -112,6 +113,7 @@ function TravelWorkspace() {
   const [roomsOpen, setRoomsOpen] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [citiesOpen, setCitiesOpen] = useState(false);
+  const [groupOpen, setGroupOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const offlineReady = useOfflineShell();
   const importInput = useRef<HTMLInputElement>(null);
@@ -725,6 +727,19 @@ function TravelWorkspace() {
           />
         </Dialog>
       ) : null}
+      {groupOpen ? (
+        <Dialog title="Обзор группы" onClose={() => setGroupOpen(false)} wide>
+          <GroupOverviewView
+            initialTripId={trip?.id}
+            onOpenTrip={(tripId) => {
+              if (!trips.some((item) => item.id === tripId)) return;
+              setGroupOpen(false);
+              activate(tripId);
+              navigate("plan");
+            }}
+          />
+        </Dialog>
+      ) : null}
       {editor?.type === "account" ? (
         <AccountMenu
           account={account}
@@ -759,6 +774,10 @@ function TravelWorkspace() {
           onCities={() => {
             setEditor(null);
             setCitiesOpen(true);
+          }}
+          onGroup={() => {
+            setEditor(null);
+            setGroupOpen(true);
           }}
           onExportPlan={() => {
             setEditor(null);

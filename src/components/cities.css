@@ -107,3 +107,28 @@
     gap: 4px;
   }
 }
+
+/* Group overview: counts and the trip filter. */
+.group-overview > .section-row > p {
+  margin: 0;
+  flex: 1 1 280px;
+}
+.group-filter {
+  display: grid;
+  gap: 4px;
+  min-width: min(100%, 220px);
+}
+.group-count {
+  align-self: center;
+  min-width: 32px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 650;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.group-overview .city-section > .button {
+  margin-top: 10px;
+}

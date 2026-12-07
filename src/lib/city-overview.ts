@@ -43,6 +43,8 @@ export interface CityPlace {
   firstDay: string;
   lastDay: string;
   at: number;
+  /** End instant; equals `at` without an end. */
+  end: number;
   people: PersonRef[];
 }
 
@@ -53,9 +55,14 @@ interface Presence {
   to: string;
 }
 
+/** A stay or activity without a known city. */
+export type UnplacedEvent = Omit<CityPlace, "city" | "inferred">;
+
 export interface CityIndex {
   moves: CityMove[];
   places: CityPlace[];
+  /** Stays and activities whose city could not be told; still on the schedule. */
+  unplaced: UnplacedEvent[];
   presence: Presence[];
 }
 
@@ -122,6 +129,15 @@ function startOf(event: TripEvent): number | null {
   }
 }
 
+function endOf(event: TripEvent, start: number): number {
+  if (!event.endLocal || !event.endTimeZone) return start;
+  try {
+    return Math.max(start, instantOf(event.endLocal, event.endTimeZone));
+  } catch {
+    return start;
+  }
+}
+
 function moveOf(
   trip: Trip,
   event: TripEvent,
@@ -165,8 +181,9 @@ function placesOf(
   resolver: CityResolver,
   personOf: PersonOf,
   seen: string[],
-): CityPlace[] {
+): { places: CityPlace[]; unplaced: UnplacedEvent[] } {
   const places: CityPlace[] = [];
+  const unplaced: UnplacedEvent[] = [];
   for (const event of trip.events) {
     if (isMove(event)) continue;
     const at = startOf(event);
@@ -183,23 +200,23 @@ function placesOf(
       ? undefined
       : moves.filter((m) => m.arriveAt <= at && shares(m)).at(-1);
     const city = named ?? last?.to;
-    if (!city) continue;
-    places.push({
+    const item = {
       tripId: trip.id,
       tripTitle: trip.title,
       event,
-      city,
-      inferred: !named,
       firstDay: event.date,
       lastDay:
         event.endLocal && event.endLocal.slice(0, 10) > event.date
           ? event.endLocal.slice(0, 10)
           : event.date,
       at,
+      end: endOf(event, at),
       people: uniquePeople(event.memberIds.map((id) => personOf(trip.id, id))),
-    });
+    };
+    if (city) places.push({ ...item, city, inferred: !named });
+    else unplaced.push(item);
   }
-  return places;
+  return { places, unplaced };
 }
 
 /** Where each member is between moves: from one arrival to the next departure. */
@@ -253,7 +270,12 @@ export function buildCityIndex(
   resolver: CityResolver,
   personOf: PersonOf = memberOf(trips),
 ): CityIndex {
-  const index: CityIndex = { moves: [], places: [], presence: [] };
+  const index: CityIndex = {
+    moves: [],
+    places: [],
+    unplaced: [],
+    presence: [],
+  };
   const allMoves = trips.flatMap((trip) =>
     trip.events.flatMap((event) => {
       const move = isMove(event)
@@ -270,7 +292,14 @@ export function buildCityIndex(
     const moves = allMoves
       .filter((move) => move.tripId === trip.id)
       .sort((a, b) => a.departAt - b.departAt);
-    const places = placesOf(trip, moves, resolver, personOf, seen);
+    const { places, unplaced } = placesOf(
+      trip,
+      moves,
+      resolver,
+      personOf,
+      seen,
+    );
+    index.unplaced.push(...unplaced);
     index.moves.push(...moves);
     index.places.push(...places);
     index.presence.push(...presenceOf(trip, moves, places, personOf));

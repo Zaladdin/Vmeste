@@ -24,7 +24,12 @@ export interface ItineraryItem {
 }
 
 export type WarningKind =
-  "overlap" | "gap" | "short-connection" | "during-travel" | "double-stay";
+  | "overlap"
+  | "gap"
+  | "short-connection"
+  | "during-travel"
+  | "double-stay"
+  | "activity-overlap";
 
 export interface ItineraryWarning {
   kind: WarningKind;
@@ -155,6 +160,20 @@ function otherWarnings(items: ItineraryItem[]): ItineraryWarning[] {
           message: `«${activity.event.title}» совпадает по времени с «${move.event.title}».`,
           eventIds: [activity.event.id, move.event.id],
         });
+  const activities = items.filter((i) => i.event.kind === "activity");
+  for (let i = 0; i < activities.length; i++)
+    for (let j = i + 1; j < activities.length; j++) {
+      const [a, b] = [activities[i], activities[j]];
+      if (
+        a.start < Math.max(b.end, b.start + 1) &&
+        b.start < Math.max(a.end, a.start + 1)
+      )
+        warnings.push({
+          kind: "activity-overlap",
+          message: `«${a.event.title}» и «${b.event.title}» в одно время.`,
+          eventIds: [a.event.id, b.event.id],
+        });
+    }
   for (let i = 0; i < stays.length; i++)
     for (let j = i + 1; j < stays.length; j++)
       if (overlaps(stays[i], stays[j]))

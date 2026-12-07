@@ -196,3 +196,35 @@ describe("buildItinerary", () => {
     ]);
   });
 });
+
+describe("activity overlap", () => {
+  it("warns when two activities of a person overlap", () => {
+    const activity = (id: string, time: string, end?: string): TripEvent => ({
+      id,
+      kind: "activity",
+      title: id,
+      date: "2026-12-10",
+      time,
+      timeZone: "Europe/Berlin",
+      ...(end
+        ? { endLocal: `2026-12-10T${end}`, endTimeZone: "Europe/Berlin" }
+        : {}),
+      location: "",
+      details: "",
+      memberIds: ["m"],
+    });
+    const result = buildItinerary(
+      [{ tripId: "t", memberId: "m" }],
+      [
+        trip("t", [
+          activity("a", "12:00", "14:00"),
+          activity("b", "13:00"),
+          activity("c", "15:00"),
+        ]),
+      ],
+    );
+    expect(result.warnings.map((w) => [w.kind, w.eventIds])).toEqual([
+      ["activity-overlap", ["a", "b"]],
+    ]);
+  });
+});

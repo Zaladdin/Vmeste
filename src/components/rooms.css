@@ -202,3 +202,61 @@
   flex-shrink: 0;
   margin-top: 2px;
 }
+
+/* "Это я" requests: the member's own claim and the organizer's queue. */
+.room-self,
+.room-claims {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+}
+p.room-self {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.room-self h3,
+.room-claims h3 {
+  margin: 0;
+}
+.room-self p,
+.room-claims p {
+  margin: 0;
+}
+.room-suggestions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.room-suggestions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.room-suggestions li > span:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.room-suggestions small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.room-claim-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}

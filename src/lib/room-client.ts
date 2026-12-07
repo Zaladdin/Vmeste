@@ -47,6 +47,19 @@ const roomSchema = z
           .strict(),
       )
       .max(50),
+    // Present once the room-claims migration is applied.
+    claims: z
+      .array(
+        z
+          .object({
+            person_id: z.string().min(1).max(100),
+            user_id: uuid,
+            created_at: timestamp,
+          })
+          .strict(),
+      )
+      .max(50)
+      .optional(),
   })
   .strict();
 const inviteSchema = z
@@ -80,6 +93,8 @@ const messages = {
     "Имя в комнате — от 1 до 60 символов, без служебных знаков.",
   ROOM_NAMES_NOT_READY:
     "Имена в комнате ещё не включены: примените миграцию room_member_names в Supabase.",
+  ROOM_CLAIMS_NOT_READY:
+    "Запросы «Это я» ещё не включены: примените миграцию room_claims в Supabase.",
   ROOM_UNAVAILABLE:
     "Не удалось связаться с комнатой. Проверьте интернет и повторите действие.",
 } as const;
@@ -187,6 +202,14 @@ function checkedRoom(
       room.links.length ||
     room.links.some(
       (link) => !members.has(link.user_id) || !people.has(link.person_id),
+    ) ||
+    new Set(room.claims?.map((claim) => claim.user_id)).size !==
+      (room.claims?.length ?? 0) ||
+    room.claims?.some(
+      (claim) =>
+        !members.has(claim.user_id) ||
+        !people.has(claim.person_id) ||
+        (room.owner_id !== userId && claim.user_id !== userId),
     )
   )
     fail("ROOM_INVALID_RESPONSE");
@@ -326,6 +349,64 @@ export async function deleteRoom(
   roomId: string,
 ): Promise<void> {
   await rpc(userId, "delete_trip_room", { p_room_id: validId(roomId) });
+}
+
+function claimsNotReady(error: unknown): never {
+  if (error instanceof RoomClientError && error.code === "ROOM_NOT_READY")
+    fail("ROOM_CLAIMS_NOT_READY");
+  throw error;
+}
+
+/**
+ * Ask the organizer to confirm that this account is `personId` of the plan
+ * ("Это я"); `null` withdraws the request. Nothing is linked until then.
+ */
+export async function claimRoomPerson(
+  userId: string,
+  roomId: string,
+  personId: string | null,
+): Promise<TripRoom> {
+  if (
+    personId !== null &&
+    !z.string().min(1).max(100).safeParse(personId).success
+  )
+    fail("ROOM_INVALID_TRIP");
+  try {
+    return checkedRoom(
+      await rpc(userId, "claim_trip_room_person", {
+        p_room_id: validId(roomId),
+        p_person_id: personId,
+      }),
+      userId,
+      roomId,
+    );
+  } catch (error) {
+    return claimsNotReady(error);
+  }
+}
+
+/** The organizer confirms (links) or declines a member's "Это я" request. */
+export async function resolveRoomClaim(
+  userId: string,
+  roomId: string,
+  claimantId: string,
+  accept: boolean,
+  expectedRevision: number,
+): Promise<TripRoom> {
+  try {
+    return checkedOwnerRoom(
+      await rpc(userId, "resolve_trip_room_claim", {
+        p_room_id: validId(roomId),
+        p_user_id: validId(claimantId),
+        p_accept: accept,
+        p_expected_revision: validRevision(expectedRevision),
+      }),
+      userId,
+      roomId,
+    );
+  } catch (error) {
+    return claimsNotReady(error);
+  }
 }
 
 /** The name this account shows to other members of the room. */

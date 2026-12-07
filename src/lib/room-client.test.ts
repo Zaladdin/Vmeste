@@ -23,6 +23,8 @@ import {
   rotateRoomInvite,
   roomAccessLost,
   RoomClientError,
+  claimRoomPerson,
+  resolveRoomClaim,
   samePlan,
   setRoomDisplayName,
 } from "./room-client";
@@ -286,5 +288,60 @@ describe("room plan sharing details", () => {
     expect(roomAccessLost(new RoomClientError("ROOM_FORBIDDEN"))).toBe(true);
     expect(roomAccessLost(new RoomClientError("ROOM_UNAVAILABLE"))).toBe(false);
     expect(roomAccessLost(new Error("offline"))).toBe(false);
+  });
+});
+
+describe("room claims", () => {
+  const claim = (user_id: string) => ({
+    person_id: sampleTrip.members[0].id,
+    user_id,
+    created_at: stamp,
+  });
+  it("sends a claim and its withdrawal through the bounded RPC", async () => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: member } },
+      error: null,
+    });
+    respond({ ...room(), claims: [claim(member)] });
+    await claimRoomPerson(member, roomId, sampleTrip.members[0].id);
+    expect(mocks.rpc).toHaveBeenCalledWith("claim_trip_room_person", {
+      p_room_id: roomId,
+      p_person_id: sampleTrip.members[0].id,
+    });
+    respond({ ...room(), claims: [] });
+    await claimRoomPerson(member, roomId, null);
+    expect(mocks.rpc).toHaveBeenLastCalledWith("claim_trip_room_person", {
+      p_room_id: roomId,
+      p_person_id: null,
+    });
+  });
+  it("rejects another member's claim shown to a non-owner and dangling claims", async () => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: member } },
+      error: null,
+    });
+    respond({ ...room(), claims: [claim(owner)] });
+    await expect(readRoom(member, roomId)).rejects.toThrow(/ответ/);
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: owner } },
+      error: null,
+    });
+    respond({
+      ...room(),
+      claims: [{ ...claim(member), person_id: "missing" }],
+    });
+    await expect(readRoom(owner, roomId)).rejects.toThrow(/ответ/);
+    respond({ ...room(), claims: [claim(crypto.randomUUID())] });
+    await expect(readRoom(owner, roomId)).rejects.toThrow(/ответ/);
+  });
+  it("lets the owner resolve a claim with the expected revision", async () => {
+    respond({ ...room(), claims: [] });
+    await resolveRoomClaim(owner, roomId, member, true, 1);
+    expect(mocks.rpc).toHaveBeenCalledWith("resolve_trip_room_claim", {
+      p_room_id: roomId,
+      p_user_id: member,
+      p_accept: true,
+      p_expected_revision: 1,
+    });
   });
 });

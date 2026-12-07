@@ -32,6 +32,7 @@ import {
 } from "@/lib/room-client";
 import { Dialog } from "./dialog";
 import { CopyValue } from "./copy-value";
+import { ClaimRequests, SelfClaim } from "./room-claims";
 import { RoomConfirmation } from "./room-confirmation";
 import "./rooms.css";
 
@@ -255,6 +256,12 @@ export function RoomsHub({
       person?.name ??
       (member.user_id === room?.owner_id ? "Организатор" : "Участник")
     );
+  }
+  function roomAction(task: () => Promise<TripRoom>, message: string) {
+    void run(task, (value) => {
+      showRoom(value);
+      setNotice(message);
+    });
   }
   function cancelConfirmation() {
     setConfirmation(null);
@@ -603,10 +610,23 @@ export function RoomsHub({
                 </p>
               </div>
             ) : null}
+            <SelfClaim
+              room={room}
+              userId={userId}
+              busy={busy}
+              onAction={roomAction}
+            />
+            <ClaimRequests
+              room={room}
+              userId={userId}
+              busy={busy}
+              onAction={roomAction}
+            />
             <h3>Люди из поездки</h3>
             <p>
-              У каждого человека свой ID. Организатор связывает человека с
-              аккаунтом после входа этого аккаунта в комнату.
+              У каждого человека свой ID. Участник отмечает себя кнопкой «Это
+              я», организатор подтверждает; организатор может и сам связать
+              человека с аккаунтом после входа этого аккаунта в комнату.
             </p>
             <div className="room-people">
               {room.trip.members.map((person) => {

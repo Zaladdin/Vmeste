@@ -23,6 +23,7 @@ import {
   type DocumentNames,
   type PeopleDirectory,
 } from "./people-directory";
+import { parsePeopleSyncState, type PeopleSyncState } from "./people-sync";
 import {
   buildImportPlan,
   recognitionResponseSchema,
@@ -36,6 +37,17 @@ const SELF_CHOICES_KEY = "self-choices";
 const BACKUPS_KEY = "backups";
 const SYNC_STATE_KEY = "sync-state";
 const PEOPLE_DIRECTORY_KEY = "people-directory";
+const PEOPLE_SYNC_KEY = "people-sync-state";
+
+/** The people directory changed (another tab or sync) since it was read. */
+export class PeopleChangedError extends Error {
+  constructor() {
+    super(
+      "Список участников изменился в другой вкладке. Обновлён свежий список — повторите действие.",
+    );
+    this.name = "PeopleChangedError";
+  }
+}
 
 export interface PeopleSnapshot {
   directory: PeopleDirectory;
@@ -269,10 +281,7 @@ export function createAccountStorage(userId: string) {
     try {
       const settings = tx.objectStore("settings");
       const stored = parseDirectory(await settings.get(PEOPLE_DIRECTORY_KEY));
-      if (stored.revision !== expectedRevision)
-        throw new Error(
-          "Список участников изменился в другой вкладке. Обновлён свежий список — повторите действие.",
-        );
+      if (stored.revision !== expectedRevision) throw new PeopleChangedError();
       const trips = (await tx.objectStore("trips").getAll()).map(parseTrip);
       const now = Date.now();
       const { directory } = reconcileDirectory(change(stored), trips, now);
@@ -295,6 +304,33 @@ export function createAccountStorage(userId: string) {
       await tx.done.catch(() => undefined);
       throw error;
     }
+  }
+
+  /** Store a copy merged with another device's; sync retries on a local edit. */
+  async function applyRemotePeople(
+    merged: PeopleDirectory,
+    expectedRevision: number,
+  ): Promise<PeopleDirectory> {
+    try {
+      return await changePeopleDirectory(expectedRevision, () => merged);
+    } catch (error) {
+      if (error instanceof PeopleChangedError) throw new LocalChangedError();
+      throw error;
+    }
+  }
+
+  async function getPeopleSyncState(): Promise<PeopleSyncState> {
+    const db = await database();
+    return parsePeopleSyncState(await db.get("settings", PEOPLE_SYNC_KEY));
+  }
+
+  async function setPeopleSyncState(state: PeopleSyncState): Promise<void> {
+    const db = await database();
+    await db.put(
+      "settings",
+      parsePeopleSyncState(state) as unknown as Record<string, unknown>,
+      PEOPLE_SYNC_KEY,
+    );
   }
 
   /** Save an edited copy; rejects it if the stored trip changed meanwhile. */
@@ -1231,6 +1267,9 @@ export function createAccountStorage(userId: string) {
     mergePeople,
     loadPeopleDirectory,
     changePeopleDirectory,
+    applyRemotePeople,
+    getPeopleSyncState,
+    setPeopleSyncState,
     loadTrips,
     tripSnapshot,
     restoreTripCopy,

@@ -2,8 +2,13 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Trip } from "@/lib/model";
 import type { AccountStorage } from "@/lib/storage";
-import { syncTrips } from "@/lib/sync";
+import { LocalChangedError, syncTrips } from "@/lib/sync";
 import { supabaseSyncRemote, SyncNotReadyError } from "@/lib/sync-client";
+import {
+  PeopleSyncNotReadyError,
+  supabasePeopleRemote,
+  syncPeople,
+} from "@/lib/people-sync";
 
 /** Wait after the last local change before sending it. */
 const DEBOUNCE_MS = 1500;
@@ -43,6 +48,10 @@ export function useTripSync({
     | "removeTripIfUnchanged"
     | "getSyncState"
     | "setSyncState"
+    | "loadPeopleDirectory"
+    | "applyRemotePeople"
+    | "getPeopleSyncState"
+    | "setPeopleSyncState"
   >;
   saving: RefObject<boolean>;
   onChanged: () => Promise<void>;
@@ -56,6 +65,8 @@ export function useTripSync({
   const running = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const disabled = useRef(false);
+  /** The people_sync migration is missing: trips still sync without it. */
+  const peopleDisabled = useRef(false);
   const runRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
@@ -65,7 +76,9 @@ export function useTripSync({
     }
     let active = true;
     disabled.current = false;
+    peopleDisabled.current = false;
     const remote = supabaseSyncRemote(userId);
+    const peopleRemote = supabasePeopleRemote(userId);
 
     async function run() {
       if (!active || running.current || disabled.current) return;
@@ -98,6 +111,25 @@ export function useTripSync({
         );
         // Saved even after an error: it records everything already done.
         await repo.setSyncState(result.state);
+        if (result.error === undefined && !peopleDisabled.current) {
+          try {
+            const people = await syncPeople(
+              {
+                load: async () => (await repo.loadPeopleDirectory()).directory,
+                apply: repo.applyRemotePeople,
+              },
+              peopleRemote,
+              await repo.getPeopleSyncState(),
+            );
+            await repo.setPeopleSyncState(people.state);
+          } catch (failure) {
+            if (failure instanceof PeopleSyncNotReadyError)
+              peopleDisabled.current = true;
+            // A local edit raced the round: the next round merges again.
+            else if (!(failure instanceof LocalChangedError))
+              return { ...result, error: failure };
+          }
+        }
         return result;
       };
       try {

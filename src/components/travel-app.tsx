@@ -342,10 +342,14 @@ function TravelWorkspace() {
     mutation.current = true;
     setBusy(true);
     try {
-      const restored = await restoreBackup(file, storage);
+      const { trip: restored, warning } = await restoreBackup(file, storage);
       setTrips((current) => sortTrips([...current, restored]));
       selectTrip(restored);
-      setToast("Поездка и документы восстановлены отдельной копией.");
+      setToast(
+        warning
+          ? `Поездка и документы восстановлены отдельной копией. ${warning}`
+          : "Поездка и документы восстановлены отдельной копией.",
+      );
     } catch (e) {
       setError(errorText(e));
     } finally {

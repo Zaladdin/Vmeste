@@ -110,7 +110,7 @@ describe("account-scoped local repository", () => {
     const pending = restoreBackup(delayedFile, accountA);
     await accountB.initializeTrips();
     release(serialized);
-    const restored = await pending;
+    const { trip: restored } = await pending;
     expect((await accountA.loadTrips()).map((saved) => saved.id)).toContain(
       restored.id,
     );

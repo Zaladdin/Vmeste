@@ -10,6 +10,11 @@ import {
 } from "./model";
 import { recognitionResponseSchema } from "./recognition";
 import type { AccountStorage } from "./storage";
+import {
+  applyBackupPeople,
+  backupPersonSchema,
+  tripPeopleForBackup,
+} from "./people-directory-sync";
 
 export const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 const attachmentSchema = z
@@ -42,6 +47,8 @@ const backupSchema = z
     version: z.literal(1),
     trip: z.unknown(),
     documents: z.array(attachmentSchema).max(1000),
+    /** Names, contacts and notes of the trip's people (newer copies only). */
+    people: z.array(backupPersonSchema).max(500).optional(),
   })
   .strict();
 async function digest(bytes: Uint8Array<ArrayBuffer>) {
@@ -61,6 +68,8 @@ export async function createBackup(
   storage: AccountStorage,
 ): Promise<Blob> {
   const snapshot = await storage.tripSnapshot(tripId);
+  const { directory } = await storage.loadPeopleDirectory();
+  const people = tripPeopleForBackup(directory, tripId);
   if (
     snapshot.documents.reduce((sum, doc) => sum + doc.size, 0) >
     90 * 1024 * 1024
@@ -92,6 +101,7 @@ export async function createBackup(
         version: 1,
         trip: snapshot.trip,
         documents,
+        ...(people.length ? { people } : {}),
       }),
     ],
     { type: "application/json" },
@@ -100,10 +110,16 @@ export async function createBackup(
     throw new Error("Копия должна быть не больше 128 МБ.");
   return blob;
 }
+export interface RestoredBackup {
+  trip: Trip;
+  /** Set when the trip came back but its people's contacts could not. */
+  warning?: string;
+}
+
 export async function restoreBackup(
   file: Blob,
   storage: AccountStorage,
-): Promise<Trip> {
+): Promise<RestoredBackup> {
   if (file.size > MAX_BACKUP_BYTES)
     throw new Error("Копия должна быть не больше 128 МБ.");
   const parsed = backupSchema.safeParse(JSON.parse(await file.text()));
@@ -169,5 +185,43 @@ export async function restoreBackup(
     });
   }
   await storage.restoreTripCopy(trip, documents);
-  return trip;
+  const restoredPeople = await restorePeople(
+    parsed.data.people ?? [],
+    memberIds,
+    trip.id,
+    storage,
+  );
+  return restoredPeople
+    ? { trip }
+    : {
+        trip,
+        warning:
+          "Контакты и заметки участников из копии не восстановлены. Добавьте их в «Все участники».",
+      };
+}
+
+/**
+ * Saved names and contacts go onto the restored members' own profiles. The
+ * trip itself is already restored: a failure here only skips the contacts.
+ */
+async function restorePeople(
+  saved: z.infer<typeof backupPersonSchema>[],
+  memberIds: Map<string, string>,
+  tripId: string,
+  storage: AccountStorage,
+): Promise<boolean> {
+  const entries = saved.flatMap((entry) => {
+    const memberId = memberIds.get(entry.memberId);
+    return memberId ? [{ ...entry, memberId }] : [];
+  });
+  if (!entries.length) return true;
+  try {
+    const { directory } = await storage.loadPeopleDirectory();
+    await storage.changePeopleDirectory(directory.revision, (current) =>
+      applyBackupPeople(current, tripId, entries, Date.now()),
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }

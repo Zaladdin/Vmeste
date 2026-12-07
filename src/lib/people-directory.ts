@@ -117,6 +117,24 @@ function hasOwnData(profile: PersonProfile): boolean {
   );
 }
 
+function fnv1a(text: string, seed: number): string {
+  let hash = seed >>> 0;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+/**
+ * The same ID on every device for a member's automatically created profile,
+ * so two devices never create two different people for one trip member.
+ */
+export function autoProfileId(link: MemberLink): string {
+  const key = linkKey(link);
+  return `auto-${fnv1a(key, 0x811c9dc5)}${fnv1a(key, 0x01000193)}`;
+}
+
 function prunePairs(
   pairs: readonly [string, string][],
   alive: ReadonlySet<string>,
@@ -133,8 +151,17 @@ export function reconcileDirectory(
   directory: PeopleDirectory,
   trips: readonly Trip[],
   now: number,
-  newId: () => string = () => crypto.randomUUID(),
+  newId: (link: MemberLink) => string = autoProfileId,
 ): { directory: PeopleDirectory; changed: boolean } {
+  const taken = new Set(
+    directory.people.flatMap((person) => [person.id, ...person.mergedIds]),
+  );
+  const freshId = (link: MemberLink) => {
+    const candidate = newId(link);
+    const id = taken.has(candidate) ? crypto.randomUUID() : candidate;
+    taken.add(id);
+    return id;
+  };
   const existing = new Set(
     trips.flatMap((trip) =>
       trip.members.map((member) =>
@@ -169,7 +196,7 @@ export function reconcileDirectory(
       if (claimed.has(linkKey(link))) continue;
       changed = true;
       people.push({
-        id: newId(),
+        id: freshId(link),
         name: member.name,
         aliases: [],
         emails: [],
@@ -398,7 +425,15 @@ export function canUndoMerge(
   const index = directory.history.findIndex((record) => record.id === recordId);
   if (index < 0) return false;
   const record = directory.history[index];
-  if (!directory.people.some((person) => person.id === record.keepId))
+  const survivor = directory.people.find((p) => p.id === record.keepId);
+  if (
+    !survivor ||
+    record.mergedIds.some(
+      (profileId) =>
+        !survivor.mergedIds.includes(profileId) ||
+        directory.people.some((person) => person.id === profileId),
+    )
+  )
     return false;
   const involved = new Set([record.keepId, ...record.mergedIds]);
   return directory.history

@@ -6,11 +6,13 @@ import {
 } from "./backup";
 import { sampleTrip } from "./model";
 import { createAccountStorage } from "./storage";
+import { updateProfile } from "./people-directory";
 const storage = createAccountStorage("44444444-4444-4444-8444-444444444444");
 const { saveTrip, saveDocument, loadTrips, listDocuments, removeTrip } =
   storage;
 const createBackup = (tripId: string) => createScopedBackup(tripId, storage);
-const restoreBackup = (file: Blob) => restoreScopedBackup(file, storage);
+const restoreBackup = async (file: Blob) =>
+  (await restoreScopedBackup(file, storage)).trip;
 afterEach(async () => {
   for (const trip of await loadTrips()) await removeTrip(trip.id);
 });
@@ -31,6 +33,38 @@ async function fixture() {
   return { trip, doc, bytes };
 }
 describe("complete trip backup", () => {
+  it("carries people's contacts and notes to the restored copy without merging", async () => {
+    const { trip } = await fixture();
+    const { directory } = await storage.loadPeopleDirectory();
+    const person = directory.people.find((p) =>
+      p.links.some((l) => l.tripId === trip.id),
+    )!;
+    await storage.changePeopleDirectory(directory.revision, (d) =>
+      updateProfile(
+        d,
+        person.id,
+        {
+          name: person.name,
+          aliases: [],
+          emails: ["me@example.com"],
+          phones: [],
+          notes: "Место у окна",
+        },
+        Date.now(),
+      ),
+    );
+    const backup = await createBackup(trip.id);
+    expect(JSON.parse(await backup.text()).people).toContainEqual(
+      expect.objectContaining({ emails: ["me@example.com"] }),
+    );
+    const restored = await restoreBackup(backup);
+    const after = (await storage.loadPeopleDirectory()).directory;
+    const copy = after.people.find((p) =>
+      p.links.some((l) => l.tripId === restored.id),
+    )!;
+    expect(copy.id).not.toBe(person.id);
+    expect(copy.notes).toBe("Место у окна");
+  });
   it("preserves confirmed document aliases and remaps their member IDs", async () => {
     const { trip, doc } = await fixture();
     await saveDocument({

@@ -556,6 +556,22 @@ select:focus-visible {
   margin: 0;
 }
 
+/* Phones: the wordmark and the profile keep their width, the trip picker takes the rest. */
+@media (max-width: 520px) {
+  .atlas-header {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .atlas-wordmark {
+    font-size: 28px;
+    letter-spacing: -1.5px;
+    white-space: nowrap;
+  }
+  .atlas-trip-select {
+    width: 100%;
+    max-width: 240px;
+    justify-self: center;
+  }
+}
 @media (max-width: 360px) {
   .atlas-header {
     padding: 16px 14px;

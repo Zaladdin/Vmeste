@@ -6,6 +6,8 @@ import type { LayerGroup, Map as LeafletMap, TileLayer } from "leaflet";
 import {
   createPlaceLookup,
   mapLabelLayout,
+  destinationView,
+  knownTripPoints,
   mapPlacesForDay,
   parseRememberedPlaces,
   placeKey,
@@ -15,6 +17,8 @@ import type { Trip } from "@/lib/model";
 import { useAccountStorage } from "./account-storage";
 import "leaflet/dist/leaflet.css";
 import "./atlas-map.css";
+
+const WORLD_VIEW = { center: [20, 0] as [number, number], zoom: 2 };
 
 type Runtime = {
   leaflet: typeof import("leaflet");
@@ -35,7 +39,7 @@ export function AtlasMap({
   const canvas = useRef<HTMLDivElement>(null);
   const runtime = useRef<Runtime | null>(null);
   const searchController = useRef<AbortController | null>(null);
-  const destination = useRef<[number, number] | null>(null);
+  const destination = useRef<ReturnType<typeof destinationView>>(null);
   const [lookup] = useState(() =>
     createPlaceLookup({
       endpoint: process.env.NEXT_PUBLIC_ATLAS_GEOCODER_URL,
@@ -112,6 +116,8 @@ export function AtlasMap({
   locateRef.current = located;
   const onSelectRef = useRef(onSelectEvent);
   onSelectRef.current = onSelectEvent;
+  const showFallbackRef = useRef(showFallback);
+  showFallbackRef.current = showFallback;
   const eventsRef = useRef(trip.events);
   eventsRef.current = trip.events;
 
@@ -127,8 +133,8 @@ export function AtlasMap({
       .then((leaflet) => {
         if (stopped || !canvas.current) return;
         const map = leaflet.map(canvas.current, {
-          center: [20, 0],
-          zoom: 2,
+          center: WORLD_VIEW.center,
+          zoom: WORLD_VIEW.zoom,
           zoomControl: false,
           attributionControl: false,
           scrollWheelZoom: false,
@@ -198,18 +204,12 @@ export function AtlasMap({
       .search(trip.destination, controller.signal)
       .then((results) => {
         if (controller.signal.aborted) return;
-        const first = results[0];
-        if (!first) {
+        destination.current = destinationView(results);
+        if (!results.length)
           setCityError(
             "Направление не найдено на карте. Места можно найти по адресам.",
           );
-          return;
-        }
-        destination.current = [first.lat, first.lon];
-        if (!locateRef.current.length)
-          runtime.current?.map.setView(destination.current, 12, {
-            animate: false,
-          });
+        if (!locateRef.current.length) showFallbackRef.current();
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
@@ -312,8 +312,7 @@ export function AtlasMap({
       });
     else if (latlngs.length === 1)
       current.map.setView(latlngs[0], 15, { animate: false });
-    else if (destination.current)
-      current.map.setView(destination.current, 12, { animate: false });
+    else showFallbackRef.current();
     const positionLabels = () => {
       const width = current.map.getSize().x;
       if (width <= 0) return;
@@ -394,8 +393,22 @@ export function AtlasMap({
       });
     else if (points.length)
       current.map.setView(points[0], 15, { animate: false });
+    else showFallback();
+  }
+
+  /** No point for this day yet: other days of the trip, then the destination area, then the world. */
+  function showFallback() {
+    const map = runtime.current?.map;
+    if (!map) return;
+    const known = knownTripPoints(trip, chosen);
+    if (known.length > 1)
+      map.fitBounds(known, { padding: [70, 70], maxZoom: 12, animate: false });
+    else if (known.length === 1) map.setView(known[0], 12, { animate: false });
     else if (destination.current)
-      current.map.setView(destination.current, 12, { animate: false });
+      map.setView(destination.current.center, destination.current.zoom, {
+        animate: false,
+      });
+    else map.setView(WORLD_VIEW.center, WORLD_VIEW.zoom, { animate: false });
   }
 
   const unresolved = selection.places.length - located.length;

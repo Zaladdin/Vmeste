@@ -1,7 +1,11 @@
 import { instantOf, type Trip, type TripEvent } from "./model";
 
 export type MapCoordinate = { lat: number; lon: number };
-export type MapSearchResult = MapCoordinate & { label: string };
+export type MapSearchResult = MapCoordinate & {
+  label: string;
+  /** Map zoom that shows the whole area, set only for countries, regions and towns. */
+  area?: number;
+};
 export type MapPlace = {
   query: string;
   title: string;
@@ -125,6 +129,68 @@ export function mapPlacesForDay(
   };
 }
 
+const PLACE_ZOOM: Record<string, number> = {
+  continent: 3,
+  country: 5,
+  state: 6,
+  region: 6,
+  province: 6,
+  archipelago: 6,
+  county: 8,
+  island: 9,
+  city: 11,
+  municipality: 11,
+  town: 12,
+  borough: 13,
+  suburb: 13,
+  village: 13,
+};
+const BOUNDARY_ZOOM: Record<string, number> = {
+  country: 5,
+  state: 6,
+  county: 8,
+  city: 11,
+  district: 12,
+};
+
+/** A dwelling, shop or street that merely shares the name is not an area. */
+function areaZoom(properties: Record<string, unknown>): number | undefined {
+  const { osm_key: key, osm_value: value, type } = properties;
+  if (key === "place" && typeof value === "string") return PLACE_ZOOM[value];
+  if (
+    key === "boundary" &&
+    value === "administrative" &&
+    typeof type === "string"
+  )
+    return BOUNDARY_ZOOM[type];
+  return undefined;
+}
+
+/** Where to look when a trip's destination is searched by name; null keeps the world view. */
+export function destinationView(
+  results: MapSearchResult[],
+): { center: [number, number]; zoom: number } | null {
+  const area = results.find((result) => result.area !== undefined);
+  return area
+    ? { center: [area.lat, area.lon], zoom: area.area as number }
+    : null;
+}
+
+/** Points already known for any day of the trip, without a new address search. */
+export function knownTripPoints(
+  trip: Trip,
+  remembered: ReadonlyMap<string, MapCoordinate>,
+): [number, number][] {
+  const points = new Map<string, [number, number]>();
+  for (const event of trip.events) {
+    const query = normalized(event.location);
+    if (!query) continue;
+    const point = parseMapCoordinate(query) ?? remembered.get(queryKey(query));
+    if (point) points.set(`${point.lat},${point.lon}`, [point.lat, point.lon]);
+  }
+  return [...points.values()];
+}
+
 export function parsePhotonResults(value: unknown): MapSearchResult[] {
   if (
     !value ||
@@ -161,8 +227,11 @@ export function parsePhotonResults(value: unknown): MapSearchResult[] {
     const label =
       [...new Set(parts.map(normalized))].join(", ").slice(0, 400) ||
       `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    const area = areaZoom(properties);
     if (!results.some((result) => result.lat === lat && result.lon === lon))
-      results.push({ lat, lon, label });
+      results.push(
+        area === undefined ? { lat, lon, label } : { lat, lon, label, area },
+      );
     if (results.length === 3) break;
   }
   return results;

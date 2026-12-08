@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { sampleTrip, type TripEvent } from "./model";
 import {
   createPlaceLookup,
+  destinationView,
+  knownTripPoints,
   mapPlacesForDay,
   mapLabelLayout,
   parseMapCoordinate,
@@ -250,5 +252,73 @@ describe("remembered map points", () => {
     expect([...places.keys()]).toEqual(["good"]);
     expect(parseRememberedPlaces(null).size).toBe(0);
     expect(parseRememberedPlaces([1, 2]).size).toBe(0);
+  });
+});
+
+describe("map view without points for the day", () => {
+  const named = (
+    osm_key: string,
+    osm_value: string,
+    type: string,
+    lon: number,
+    lat: number,
+  ) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [lon, lat] },
+    properties: {
+      name: "Азия",
+      osm_key,
+      osm_value,
+      type,
+      country: "Қазақстан",
+    },
+  });
+
+  it("ignores a dwelling or a shop that only shares the destination's name", () => {
+    const results = parsePhotonResults({
+      features: [
+        named("place", "isolated_dwelling", "locality", 50.46, 49.82),
+        named("tourism", "hostel", "house", 37.74, 55.67),
+      ],
+    });
+    expect(results.every((result) => result.area === undefined)).toBe(true);
+    expect(destinationView(results)).toBeNull();
+  });
+
+  it("frames a country, a region or a city at a zoom that shows the whole area", () => {
+    const results = parsePhotonResults({
+      features: [
+        named("amenity", "restaurant", "house", 69.19, 41.27),
+        named("place", "country", "country", 104.1, 35.8),
+      ],
+    });
+    expect(destinationView(results)).toEqual({
+      center: [35.8, 104.1],
+      zoom: 5,
+    });
+    const city = parsePhotonResults({
+      features: [named("boundary", "administrative", "city", 116.4, 39.9)],
+    });
+    expect(destinationView(city)).toEqual({ center: [39.9, 116.4], zoom: 11 });
+  });
+
+  it("uses points already known for other days of the trip, once each", () => {
+    const trip = {
+      ...sampleTrip,
+      events: [
+        event({ id: "hotel", location: "Beijing hotel" }),
+        event({ id: "again", location: " beijing  HOTEL " }),
+        event({ id: "coords", location: "31.23, 121.47" }),
+        event({ id: "unknown", location: "Nowhere searched yet" }),
+        event({ id: "empty", location: "" }),
+      ],
+    };
+    const remembered = new Map([
+      [placeKey("Beijing hotel"), { lat: 39.9, lon: 116.4 }],
+    ]);
+    expect(knownTripPoints(trip, remembered)).toEqual([
+      [39.9, 116.4],
+      [31.23, 121.47],
+    ]);
   });
 });

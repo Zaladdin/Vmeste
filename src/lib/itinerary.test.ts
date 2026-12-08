@@ -73,6 +73,31 @@ describe("routeOfTitle and cityKey", () => {
     });
   });
 
+  it("drops an airline and flight number written after the destination", () => {
+    expect(
+      routeOfTitle("Перелёт Phu Quoc Island — Da Nang, Sun PhuQuoc Airways 9G2962"),
+    ).toEqual({ from: "Phu Quoc Island", to: "Da Nang" });
+    expect(routeOfTitle("Баку → Стамбул, рейс J2 077")).toEqual({
+      from: "Баку",
+      to: "Стамбул",
+    });
+    expect(routeOfTitle("Москва → Пекин, S7 5723")).toEqual({
+      from: "Москва",
+      to: "Пекин",
+    });
+  });
+
+  it("keeps a region or airport written after the destination", () => {
+    expect(routeOfTitle("Ханой → Da Nang, Vietnam")).toEqual({
+      from: "Ханой",
+      to: "Da Nang, Vietnam",
+    });
+    expect(routeOfTitle("Баку → Москва, Шереметьево")).toEqual({
+      from: "Баку",
+      to: "Москва, Шереметьево",
+    });
+  });
+
   it("ignores case, diacritics and airport codes", () => {
     expect(cityKey("München (MUC)")).toBe(cityKey("munchen"));
   });

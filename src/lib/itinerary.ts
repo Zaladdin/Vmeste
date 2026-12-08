@@ -50,6 +50,9 @@ const PREFIX =
 
 const ARROW = /\s*(?:→|->|⟶)\s*/u;
 const BEFORE_DASH = /^.*\s[—–-]\s+/u;
+/** ", Sun PhuQuoc Airways 9G2962" or ", рейс J2 077": a comma part that ends in a flight number. */
+const CARRIER_TAIL =
+  /,[^,]*(?:\b(?:[A-Z]\d|\d[A-Z]|[A-Z]{2})\s?\d{1,4}|(?:рейс|поезд|flight|train)\s+\S+)\s*$/iu;
 
 /**
  * "Перелёт Баку → Стамбул" → { from: "Баку", to: "Стамбул" }. With an arrow,
@@ -65,7 +68,7 @@ export function routeOfTitle(
       ? [arrowed[0].replace(BEFORE_DASH, ""), arrowed[1]]
       : clean.split(SEPARATOR);
   if (parts.length !== 2) return null;
-  const [from, to] = parts.map((part) => part.trim());
+  const [from, to] = parts.map((part) => part.replace(CARRIER_TAIL, "").trim());
   return from && to && from.length <= 80 && to.length <= 80
     ? { from, to }
     : null;

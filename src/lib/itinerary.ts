@@ -48,11 +48,22 @@ const SEPARATOR = /\s*(?:→|->|⟶|—|–|\s-\s)\s*/u;
 const PREFIX =
   /^(?:перел[её]т|рейс|поезд|автобус|переезд|трансфер|паром|flight|train|bus)\s+/iu;
 
-/** "Перелёт Баку → Стамбул" → { from: "Баку", to: "Стамбул" }. */
+const ARROW = /\s*(?:→|->|⟶)\s*/u;
+const BEFORE_DASH = /^.*\s[—–-]\s+/u;
+
+/**
+ * "Перелёт Баку → Стамбул" → { from: "Баку", to: "Стамбул" }. With an arrow,
+ * anything before a dash is a flight or train number: "S7 2507 — Москва → Новосибирск".
+ */
 export function routeOfTitle(
   title: string,
 ): { from: string; to: string } | null {
-  const parts = title.replace(PREFIX, "").split(SEPARATOR);
+  const clean = title.replace(PREFIX, "");
+  const arrowed = clean.split(ARROW);
+  const parts =
+    arrowed.length === 2
+      ? [arrowed[0].replace(BEFORE_DASH, ""), arrowed[1]]
+      : clean.split(SEPARATOR);
   if (parts.length !== 2) return null;
   const [from, to] = parts.map((part) => part.trim());
   return from && to && from.length <= 80 && to.length <= 80

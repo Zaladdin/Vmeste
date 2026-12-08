@@ -21,6 +21,7 @@ import {
   type TripEvent,
 } from "@/lib/model";
 import { documentPeople, matchingPersonIds } from "@/lib/document-people";
+import { routeOfTitle } from "@/lib/itinerary";
 import "./trip-sections.css";
 import { PeopleDiscovery } from "./people-discovery";
 import { CopyValue } from "./copy-value";
@@ -193,8 +194,9 @@ export function Tickets({
         <div className="booking-list">
           {events.map((event) => {
             const Icon = event.kind === "flight" ? Plane : TrainFront;
-            const route = event.title.split(/\s*(?:→| — )\s*/u);
-            const hasRoute = route.length === 2;
+            const parsed = routeOfTitle(event.title);
+            const route = parsed ? [parsed.from, parsed.to] : [];
+            const hasRoute = !!parsed;
             return (
               <article className="booking-card ticket-card" key={event.id}>
                 <div className="booking-main">

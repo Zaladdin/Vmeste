@@ -142,3 +142,29 @@ describe("city overview", () => {
     expect(m.people).toBe(2);
   });
 });
+
+describe("moves written with a flight number", () => {
+  it("counts a flight titled with its number before the route", () => {
+    const numbered = buildCityIndex(
+      [
+        {
+          ...trip,
+          events: [
+            event({
+              id: "s7",
+              kind: "flight",
+              title: "S7 2507 — Москва → Новосибирск",
+              date: "2027-02-05",
+              time: "13:40",
+              timeZone: "Europe/Moscow",
+            }),
+          ],
+        },
+      ],
+      createCityResolver(EMPTY_CITY_DIRECTORY),
+    );
+    expect(
+      numbered.moves.map((move) => [move.from.name, move.to.name]),
+    ).toEqual([["Москва", "Новосибирск"]]);
+  });
+});

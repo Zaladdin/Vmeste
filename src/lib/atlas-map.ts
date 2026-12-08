@@ -196,21 +196,8 @@ export function knownTripPoints(
 
 const builtinCities = createCityResolver(EMPTY_CITY_DIRECTORY);
 
-/** "S7 2507 — Москва → Новосибирск": the cities around the arrow, after any flight number. */
-function arrowRoute(title: string): { from: string; to: string } | null {
-  const parts = title.split(/\s*(?:→|->|⟶)\s*/u);
-  if (parts.length !== 2) return null;
-  const from =
-    parts[0]
-      .split(/\s+[—–-]\s+/u)
-      .pop()
-      ?.trim() ?? "";
-  const to = parts[1].trim();
-  return from && to ? { from, to } : null;
-}
-
 function eventCities(event: TripEvent): [number, number][] {
-  const route = routeOfTitle(event.title) ?? arrowRoute(event.title);
+  const route = routeOfTitle(event.title);
   const refs = route
     ? [builtinCities.resolve(route.from), builtinCities.resolve(route.to)]
     : [

@@ -54,6 +54,25 @@ describe("routeOfTitle and cityKey", () => {
     expect(routeOfTitle("Прогулка по Каракёю")).toBeNull();
   });
 
+  it("skips a flight or train number written before the route", () => {
+    expect(routeOfTitle("S7 2507 — Москва → Новосибирск")).toEqual({
+      from: "Москва",
+      to: "Новосибирск",
+    });
+    expect(routeOfTitle("Рейс J2 077 – Баку (GYD) → Стамбул (IST)")).toEqual({
+      from: "Баку (GYD)",
+      to: "Стамбул (IST)",
+    });
+    expect(routeOfTitle("Поезд 742 - Санкт-Петербург -> Москва")).toEqual({
+      from: "Санкт-Петербург",
+      to: "Москва",
+    });
+    expect(routeOfTitle("Санкт-Петербург → Ростов-на-Дону")).toEqual({
+      from: "Санкт-Петербург",
+      to: "Ростов-на-Дону",
+    });
+  });
+
   it("ignores case, diacritics and airport codes", () => {
     expect(cityKey("München (MUC)")).toBe(cityKey("munchen"));
   });

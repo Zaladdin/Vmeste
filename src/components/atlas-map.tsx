@@ -11,6 +11,7 @@ import {
   mapPlacesForDay,
   parseRememberedPlaces,
   placeKey,
+  tripCityPoints,
   type MapSearchResult,
 } from "@/lib/atlas-map";
 import type { Trip } from "@/lib/model";
@@ -396,14 +397,28 @@ export function AtlasMap({
     else showFallback();
   }
 
-  /** No point for this day yet: other days of the trip, then the destination area, then the world. */
+  /**
+   * No point for this day yet: the cities the day names, points found for other days,
+   * the cities of the whole trip, the destination area, then the world.
+   */
   function showFallback() {
     const map = runtime.current?.map;
     if (!map) return;
+    const frame = (points: [number, number][], zoom: number) => {
+      if (points.length > 1)
+        map.fitBounds(points, {
+          padding: [50, 50],
+          maxZoom: zoom,
+          animate: false,
+        });
+      else map.setView(points[0], zoom, { animate: false });
+    };
+    const dayCities = tripCityPoints(trip, date);
     const known = knownTripPoints(trip, chosen);
-    if (known.length > 1)
-      map.fitBounds(known, { padding: [70, 70], maxZoom: 12, animate: false });
-    else if (known.length === 1) map.setView(known[0], 12, { animate: false });
+    const tripCities = tripCityPoints(trip);
+    if (dayCities.length) frame(dayCities, 10);
+    else if (known.length) frame(known, 12);
+    else if (tripCities.length) frame(tripCities, 10);
     else if (destination.current)
       map.setView(destination.current.center, destination.current.zoom, {
         animate: false,

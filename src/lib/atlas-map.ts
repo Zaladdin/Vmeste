@@ -1,4 +1,7 @@
 import { instantOf, type Trip, type TripEvent } from "./model";
+import { BUILTIN_CITY_POINTS } from "./city-aliases";
+import { cityInText, createCityResolver, EMPTY_CITY_DIRECTORY } from "./cities";
+import { routeOfTitle } from "./itinerary";
 
 export type MapCoordinate = { lat: number; lon: number };
 export type MapSearchResult = MapCoordinate & {
@@ -188,6 +191,47 @@ export function knownTripPoints(
     const point = parseMapCoordinate(query) ?? remembered.get(queryKey(query));
     if (point) points.set(`${point.lat},${point.lon}`, [point.lat, point.lon]);
   }
+  return [...points.values()];
+}
+
+const builtinCities = createCityResolver(EMPTY_CITY_DIRECTORY);
+
+/** "S7 2507 — Москва → Новосибирск": the cities around the arrow, after any flight number. */
+function arrowRoute(title: string): { from: string; to: string } | null {
+  const parts = title.split(/\s*(?:→|->|⟶)\s*/u);
+  if (parts.length !== 2) return null;
+  const from =
+    parts[0]
+      .split(/\s+[—–-]\s+/u)
+      .pop()
+      ?.trim() ?? "";
+  const to = parts[1].trim();
+  return from && to ? { from, to } : null;
+}
+
+function eventCities(event: TripEvent): [number, number][] {
+  const route = routeOfTitle(event.title) ?? arrowRoute(event.title);
+  const refs = route
+    ? [builtinCities.resolve(route.from), builtinCities.resolve(route.to)]
+    : [
+        cityInText(event.location, builtinCities) ??
+          cityInText(event.title, builtinCities),
+      ];
+  return refs.flatMap((ref) => {
+    const point = ref?.key.startsWith("city:")
+      ? BUILTIN_CITY_POINTS[ref.name]
+      : undefined;
+    return point ? [[point[0], point[1]] as [number, number]] : [];
+  });
+}
+
+/** Built-in cities named in the day's events (or in the whole trip without a day). Works offline. */
+export function tripCityPoints(trip: Trip, day?: string): [number, number][] {
+  const points = new Map<string, [number, number]>();
+  for (const event of trip.events)
+    if (day === undefined || event.date === day)
+      for (const point of eventCities(event))
+        points.set(point.join(","), point);
   return [...points.values()];
 }
 

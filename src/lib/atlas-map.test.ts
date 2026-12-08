@@ -10,7 +10,9 @@ import {
   parsePhotonResults,
   parseRememberedPlaces,
   placeKey,
+  tripCityPoints,
 } from "./atlas-map";
+import { BUILTIN_CITIES, BUILTIN_CITY_POINTS } from "./city-aliases";
 
 const event = (patch: Partial<TripEvent>): TripEvent => ({
   id: "event",
@@ -320,5 +322,64 @@ describe("map view without points for the day", () => {
       [39.9, 116.4],
       [31.23, 121.47],
     ]);
+  });
+});
+
+describe("map view from the cities a trip names", () => {
+  it("has a centre for every built-in city", () => {
+    for (const [name] of BUILTIN_CITIES)
+      expect(BUILTIN_CITY_POINTS[name]).toBeDefined();
+  });
+
+  it("frames the day's flights and stays by their cities, without any search", () => {
+    const trip = {
+      ...sampleTrip,
+      events: [
+        event({
+          id: "moscow",
+          kind: "flight",
+          date: "2027-02-05",
+          title: "S7 2507 — Москва → Новосибирск",
+          location: "Домодедово",
+        }),
+        event({
+          id: "beijing",
+          kind: "flight",
+          date: "2027-02-05",
+          title: "S7 5723 — Новосибирск → Пекин",
+        }),
+        event({
+          id: "stay",
+          kind: "stay",
+          date: "2027-02-05",
+          title: "Проживание в base-Beijing Wangfujing Serviced Apartment",
+          location: "Shanghai",
+        }),
+        event({
+          id: "later",
+          date: "2027-02-09",
+          title: "Walk",
+          location: "Tokyo",
+        }),
+      ],
+    };
+    expect(tripCityPoints(trip, "2027-02-05")).toEqual([
+      [55.76, 37.62],
+      [55.03, 82.92],
+      [39.9, 116.41],
+      [31.23, 121.47],
+    ]);
+    expect(tripCityPoints(trip, "2027-02-07")).toEqual([]);
+    expect(tripCityPoints(trip)).toContainEqual([35.68, 139.69]);
+  });
+
+  it("ignores a city it does not know rather than guessing", () => {
+    const trip = {
+      ...sampleTrip,
+      events: [
+        event({ id: "x", title: "Поезд Тында → Нерюнгри", location: "" }),
+      ],
+    };
+    expect(tripCityPoints(trip)).toEqual([]);
   });
 });

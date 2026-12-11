@@ -2,16 +2,23 @@
 
 import {
   BedDouble,
+  CalendarDays,
   ChevronDown,
   Ellipsis,
-  MapPin,
   Ticket,
   Users,
 } from "lucide-react";
 import { formatDate, type Trip } from "@/lib/model";
 
 export type AtlasTab =
-  "plan" | "tickets" | "stays" | "people" | "documents" | "places" | "expenses";
+  | "plan"
+  | "map"
+  | "tickets"
+  | "stays"
+  | "people"
+  | "documents"
+  | "places"
+  | "expenses";
 
 export function initials(name: string): string {
   return name
@@ -112,7 +119,7 @@ export function AtlasNavigation({
   return (
     <nav className="atlas-bottom-nav" aria-label="Разделы поездки">
       {[
-        { id: "plan", label: "Карта", Icon: MapPin },
+        { id: "plan", label: "План", Icon: CalendarDays },
         { id: "tickets", label: "Билеты", Icon: Ticket },
         { id: "stays", label: "Жильё", Icon: BedDouble },
         { id: "people", label: "Люди", Icon: Users },
@@ -124,11 +131,7 @@ export function AtlasNavigation({
           aria-current={tab === id && !moreOpen ? "page" : undefined}
           onClick={() => onTab(id as AtlasTab)}
         >
-          <Icon
-            size={26}
-            strokeWidth={1.8}
-            fill={id === "plan" && tab === id ? "currentColor" : "none"}
-          />
+          <Icon size={26} strokeWidth={1.8} />
           <span>{label}</span>
         </button>
       ))}
@@ -136,7 +139,7 @@ export function AtlasNavigation({
         onClick={onMore}
         aria-haspopup="dialog"
         className={
-          moreOpen || ["documents", "places"].includes(tab) ? "active" : ""
+          moreOpen || ["map", "documents", "places", "expenses"].includes(tab) ? "active" : ""
         }
       >
         <Ellipsis size={26} />

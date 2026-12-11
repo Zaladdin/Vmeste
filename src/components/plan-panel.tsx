@@ -39,7 +39,8 @@ export function PlanPanel({
   filter: ReactNode;
   /** Shown above the Today card, e.g. the backup reminder. */
   notice?: ReactNode;
-  onToggleExpanded: () => void;
+  /** Only over the map: the sheet can be pulled up to cover it. */
+  onToggleExpanded?: () => void;
   onDate: (date: string) => void;
   onNavigate: (tab: AtlasTab) => void;
   onEvent: (event: TripEvent) => void;
@@ -49,14 +50,16 @@ export function PlanPanel({
 }) {
   return (
     <>
-      <button
-        className="atlas-sheet-handle"
-        aria-label={expanded ? "Свернуть план" : "Развернуть план"}
-        aria-expanded={expanded}
-        onClick={onToggleExpanded}
-      >
-        <span />
-      </button>
+      {onToggleExpanded ? (
+        <button
+          className="atlas-sheet-handle"
+          aria-label={expanded ? "Свернуть план" : "Развернуть план"}
+          aria-expanded={expanded}
+          onClick={onToggleExpanded}
+        >
+          <span />
+        </button>
+      ) : null}
       {notice}
       <TodayCard
         trip={trip}

@@ -9,6 +9,7 @@ import {
   FileText,
   Laptop,
   Luggage,
+  Map as MapIcon,
   MapPin,
   Plus,
   Settings,
@@ -83,6 +84,10 @@ export function MoreMenu({
       <div className="atlas-menu-list">
         {trip ? (
           <>
+            <button onClick={() => onNavigate("map")}>
+              <MapIcon size={20} />
+              Карта
+            </button>
             <button onClick={() => onNavigate("documents")}>
               <FileText size={20} />
               Документы

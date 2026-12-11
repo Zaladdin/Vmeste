@@ -467,19 +467,21 @@ function TravelWorkspace() {
   }
   const editEvent = (item: TripEvent) => setEditor({ type: "event", item });
   const today = trip ? atlasDate(trip.timeZone) : "";
+  /** The map lives in its own section, opened from "Ещё"; the plan is a plain list. */
+  const mapMode = tab === "map" && !!trip;
 
   return (
     <div
-      className={`atlas-shell ${tab === "plan" && trip ? "atlas-map-mode" : "atlas-list-mode"}`}
+      className={`atlas-shell ${mapMode ? "atlas-map-mode" : "atlas-list-mode"}`}
     >
       <a href="#main-content" className="skip-link">
         К плану поездки
       </a>
-      {trip ? (
+      {trip && mapMode ? (
         <div
           className="atlas-map-surface"
-          aria-hidden={tab !== "plan" || panelExpanded}
-          inert={tab !== "plan" || panelExpanded}
+          aria-hidden={panelExpanded}
+          inert={panelExpanded}
         >
           <AtlasMap
             key={trip.id}
@@ -501,7 +503,7 @@ function TravelWorkspace() {
         onCreate={() => setEditor({ type: "trip" })}
         onHome={() => navigate("plan")}
       />
-      {trip && tab === "plan" ? (
+      {trip && mapMode ? (
         <AtlasTravelers
           trip={trip}
           onPeople={() => navigate("people")}
@@ -547,10 +549,12 @@ function TravelWorkspace() {
           <section
             className="atlas-sheet"
             aria-label={
-              tab === "plan" ? "Маршрут поездки" : "Содержимое поездки"
+              tab === "plan" || tab === "map"
+                ? "Маршрут поездки"
+                : "Содержимое поездки"
             }
           >
-            {tab === "plan" ? (
+            {tab === "plan" || tab === "map" ? (
               <PlanPanel
                 trip={shown}
                 documents={documents}
@@ -569,7 +573,11 @@ function TravelWorkspace() {
                     />
                   ) : null
                 }
-                onToggleExpanded={() => setPanelExpanded((current) => !current)}
+                onToggleExpanded={
+                  mapMode
+                    ? () => setPanelExpanded((current) => !current)
+                    : undefined
+                }
                 onDate={setDate}
                 onNavigate={navigate}
                 onEvent={editEvent}

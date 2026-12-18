@@ -1030,6 +1030,54 @@ p {
 .document-row > .confirm-inline {
   flex-basis: 100%;
 }
+.document-more {
+  flex-basis: 100%;
+  padding-left: 59px;
+}
+.document-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.document-more > summary::-webkit-details-marker {
+  display: none;
+}
+.document-more > summary::after {
+  content: "▾";
+  font-size: var(--text-xs);
+  transition: transform 0.15s;
+}
+.document-more[open] > summary::after {
+  transform: rotate(180deg);
+}
+.document-more > .document-meta {
+  margin: 4px 0 10px;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  line-height: 1.6;
+}
+.document-more .document-recognition-actions,
+.document-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  padding-left: 0;
+}
+.document-file-actions .button {
+  min-height: 36px;
+  padding: 8px 12px;
+  font-size: var(--text-xs);
+}
+.document-file-actions > .confirm-inline {
+  flex-basis: 100%;
+}
 .empty-note {
   display: flex;
   align-items: center;
@@ -2668,5 +2716,18 @@ select:focus-visible {
     content: "";
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));
+  }
+}
+
+/* The row's main action keeps its label on phones. */
+@media (max-width: 720px) {
+  .document-row > .button.document-primary {
+    width: auto;
+    font-size: var(--text-xs);
+    padding: 6px 10px;
+    gap: 5px;
+  }
+  .document-more {
+    padding-left: 44px;
   }
 }

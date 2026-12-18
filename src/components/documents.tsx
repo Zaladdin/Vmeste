@@ -49,6 +49,18 @@ function cloudPending(document: StoredDocument) {
     ["queued", "processing"].includes(document.recognition.status),
   );
 }
+const STATUS_LABEL: Record<
+  NonNullable<StoredDocument["recognition"]>["status"],
+  string
+> = {
+  queued: "Ждёт распознавания",
+  processing: "Распознаётся…",
+  completed: "Распознан",
+  needs_review: "Нужно уточнить",
+  failed: "Не распознан",
+  empty: "Событий не найдено",
+};
+
 function DocumentIcon({ category }: { category: DocumentCategory }) {
   if (category === "tickets") return <Ticket size={22} aria-hidden="true" />;
   if (category === "stays") return <BedDouble size={22} aria-hidden="true" />;
@@ -612,8 +624,42 @@ export function Documents({
                   <p
                     className={`recognition-status recognition-${doc.recognition.status}`}
                   >
-                    {doc.recognition.message}
+                    {STATUS_LABEL[doc.recognition.status]}
                   </p>
+                ) : null}
+              </div>
+              {doc.recognition?.status === "needs_review" &&
+              doc.recognition.result ? (
+                <button
+                  className="button secondary document-primary"
+                  onClick={() => setReview(doc)}
+                  disabled={busy}
+                >
+                  <ScanLine size={15} />
+                  Уточнить
+                </button>
+              ) : doc.recognition?.status === "completed" ? (
+                <button
+                  className="button secondary document-primary"
+                  onClick={() => onPlan(linkedEventIds(doc)[0])}
+                >
+                  <Check size={15} />В плане
+                </button>
+              ) : null}
+              <button
+                className="button secondary"
+                onClick={() => void open(doc.id, "view")}
+                aria-label={`Открыть ${doc.name}`}
+              >
+                <Eye size={15} />
+                Открыть
+              </button>
+              <details className="document-more">
+                <summary>Подробнее</summary>
+                {doc.recognition &&
+                doc.recognition.message !==
+                  STATUS_LABEL[doc.recognition.status] ? (
+                  <p className="document-meta">{doc.recognition.message}</p>
                 ) : null}
                 {doc.recognition?.result?.usage ? (
                   <p className="document-meta">
@@ -637,114 +683,92 @@ export function Documents({
                       : ""}
                   </p>
                 ) : null}
-              </div>
-              <div className="document-recognition-actions">
-                {cloudPending(doc) &&
-                doc.recognition?.cloudUserId === cloudUserId ? (
+                <div className="document-recognition-actions">
+                  {cloudPending(doc) &&
+                  doc.recognition?.cloudUserId === cloudUserId ? (
+                    <button
+                      className="button secondary"
+                      disabled={busy}
+                      onClick={() => void stopQueued(doc)}
+                    >
+                      {doc.recognition?.status === "queued"
+                        ? "Отменить распознавание"
+                        : "Сбросить распознавание"}
+                    </button>
+                  ) : null}
+                  {doc.recognition?.status === "queued" &&
+                  doc.recognition.cloudUserId === cloudUserId ? (
+                    <button
+                      className="button secondary"
+                      disabled={busy}
+                      onClick={() => void resendCloud(doc.id)}
+                    >
+                      Повторить отправку
+                    </button>
+                  ) : null}
+                  {recognitionAvailable &&
+                  !cloudPending(doc) &&
+                  doc.recognition?.status !== "completed" &&
+                  doc.recognition?.status !== "needs_review" ? (
+                    <button
+                      className="button secondary"
+                      onClick={() => void retry(doc.id)}
+                      disabled={
+                        busy ||
+                        (!cloudEnabled && budget.status?.remaining === 0)
+                      }
+                    >
+                      <ScanLine size={15} />
+                      {doc.recognition?.status === "processing"
+                        ? "Повторить"
+                        : "Распознать"}
+                    </button>
+                  ) : null}
+                </div>
+                <div className="document-file-actions">
                   <button
                     className="button secondary"
-                    disabled={busy}
-                    onClick={() => void stopQueued(doc)}
+                    onClick={() => void open(doc.id, "download")}
+                    aria-label={`Скачать ${doc.name}`}
                   >
-                    {doc.recognition?.status === "queued"
-                      ? "Отменить распознавание"
-                      : "Сбросить распознавание"}
+                    Скачать
+                    <ArrowUpRight size={15} />
                   </button>
-                ) : null}
-                {doc.recognition?.status === "needs_review" &&
-                doc.recognition.result ? (
                   <button
                     className="button secondary"
-                    onClick={() => setReview(doc)}
-                    disabled={busy}
-                  >
-                    <ScanLine size={15} />
-                    Уточнить
-                  </button>
-                ) : doc.recognition?.status === "completed" ? (
-                  <button
-                    className="button secondary"
-                    onClick={() => onPlan(linkedEventIds(doc)[0])}
-                  >
-                    <Check size={15} />В плане
-                  </button>
-                ) : null}
-                {doc.recognition?.status === "queued" &&
-                doc.recognition.cloudUserId === cloudUserId ? (
-                  <button
-                    className="button secondary"
-                    disabled={busy}
-                    onClick={() => void resendCloud(doc.id)}
-                  >
-                    Повторить отправку
-                  </button>
-                ) : null}
-                {recognitionAvailable &&
-                !cloudPending(doc) &&
-                doc.recognition?.status !== "completed" &&
-                doc.recognition?.status !== "needs_review" ? (
-                  <button
-                    className="button secondary"
-                    onClick={() => void retry(doc.id)}
-                    disabled={
-                      busy || (!cloudEnabled && budget.status?.remaining === 0)
+                    onClick={() => setConfirm(doc.id)}
+                    aria-label={`Удалить ${doc.name}`}
+                    disabled={busy || cloudPending(doc)}
+                    title={
+                      cloudPending(doc)
+                        ? "Дождитесь завершения задания в очереди."
+                        : undefined
                     }
                   >
-                    <ScanLine size={15} />
-                    {doc.recognition?.status === "processing"
-                      ? "Повторить"
-                      : "Распознать"}
+                    <Trash2 size={15} />
+                    Удалить
                   </button>
-                ) : null}
-              </div>
-              <button
-                className="button secondary"
-                onClick={() => void open(doc.id, "view")}
-                aria-label={`Открыть ${doc.name}`}
-              >
-                <Eye size={15} />
-                Открыть
-              </button>
-              <button
-                className="button secondary"
-                onClick={() => void open(doc.id, "download")}
-                aria-label={`Скачать ${doc.name}`}
-              >
-                Скачать
-                <ArrowUpRight size={15} />
-              </button>
-              <button
-                className="icon-button"
-                onClick={() => setConfirm(doc.id)}
-                aria-label={`Удалить ${doc.name}`}
-                disabled={busy || cloudPending(doc)}
-                title={
-                  cloudPending(doc)
-                    ? "Дождитесь завершения задания в очереди."
-                    : undefined
-                }
-              >
-                <Trash2 size={17} />
-              </button>
-              {confirm === doc.id ? (
-                <div className="confirm-inline">
-                  <p>Удалить файл «{doc.name}» с этого устройства?</p>
-                  <button
-                    className="button danger"
-                    onClick={() => void remove(doc.id)}
-                    disabled={busy}
-                  >
-                    Удалить файл
-                  </button>
-                  <button
-                    className="button secondary"
-                    onClick={() => setConfirm(null)}
-                    disabled={busy}
-                  >
-                    Отмена
-                  </button>
+                  {confirm === doc.id ? (
+                    <div className="confirm-inline">
+                      <p>Удалить файл «{doc.name}» с этого устройства?</p>
+                      <button
+                        className="button danger"
+                        onClick={() => void remove(doc.id)}
+                        disabled={busy}
+                      >
+                        Удалить файл
+                      </button>
+                      <button
+                        className="button secondary"
+                        onClick={() => setConfirm(null)}
+                        disabled={busy}
+                      >
+                        Отмена
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
-              ) : null}
+              </details>
             </article>
           ))
         ) : (

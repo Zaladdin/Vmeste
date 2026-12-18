@@ -107,7 +107,7 @@ export function Timeline({
           <BedDouble size={18} aria-hidden="true" />
           <span className="ongoing-stay-text">
             <span>
-              {e.details.split("\n")[0] || e.title}
+              {e.title}
               {e.endLocal?.startsWith(date)
                 ? ` · выселение в ${e.endLocal.slice(11)}`
                 : " · ночуем здесь"}
@@ -278,7 +278,7 @@ export function Timeline({
                   </div>
                   {item.details ? (
                     <details className="atlas-event-details">
-                      <summary>Детали события</summary>
+                      <summary>Подробнее</summary>
                       <p className="event-details">{item.details}</p>
                     </details>
                   ) : null}

@@ -517,12 +517,36 @@
 }
 .person-sources {
   margin-top: 14px;
-  padding-top: 14px;
   border-top: 1px solid var(--line);
 }
-.person-sources > span {
+.person-sources > summary,
+.person-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
   color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.person-more > summary {
+  border-top: 1px solid var(--line);
+}
+.person-sources > summary::-webkit-details-marker,
+.person-more > summary::-webkit-details-marker {
+  display: none;
+}
+.person-sources > summary::after,
+.person-more > summary::after {
+  content: "▾";
   font-size: var(--text-xs);
+  transition: transform 0.15s;
+}
+.person-sources[open] > summary::after,
+.person-more[open] > summary::after {
+  transform: rotate(180deg);
 }
 .person-sources button {
   display: flex;

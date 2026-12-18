@@ -29,6 +29,7 @@ import { PeopleDiscovery } from "./people-discovery";
 import { MemberEventsDialog } from "./member-events-dialog";
 import { PeopleDuplicates } from "./people-duplicates";
 import { zoneCity } from "@/lib/time-zones";
+import { countOf } from "@/lib/plural";
 
 type SectionProps = {
   trip: Trip;
@@ -62,6 +63,36 @@ function ZoneNote({ zone, city }: { zone?: string; city?: string }) {
   if (city && name.toLocaleLowerCase("ru") === city.toLocaleLowerCase("ru"))
     return null;
   return <small>{name}</small>;
+}
+
+const SHOWN_EVENTS = 3;
+const EVENT_WORDS = { one: "событие", few: "события", many: "событий" };
+
+function PersonEvent({
+  event,
+  onEvent,
+}: {
+  event: TripEvent;
+  onEvent: (event: TripEvent) => void;
+}) {
+  const Icon =
+    event.kind === "stay"
+      ? BedDouble
+      : event.kind === "flight"
+        ? Plane
+        : MapPin;
+  return (
+    <button onClick={() => onEvent(event)}>
+      <Icon size={17} />
+      <span>{event.title}</span>
+      <small>
+        {formatDate(event.date, {
+          day: "numeric",
+          month: "short",
+        })}
+      </small>
+    </button>
+  );
 }
 
 function BookingNotes({ text }: { text: string }) {
@@ -502,26 +533,30 @@ export function People({
                 </div>
                 <div className="person-bookings">
                   {events.length ? (
-                    events.map((event) => {
-                      const Icon =
-                        event.kind === "stay"
-                          ? BedDouble
-                          : event.kind === "flight"
-                            ? Plane
-                            : MapPin;
-                      return (
-                        <button key={event.id} onClick={() => onEvent(event)}>
-                          <Icon size={17} />
-                          <span>{event.title}</span>
-                          <small>
-                            {formatDate(event.date, {
-                              day: "numeric",
-                              month: "short",
-                            })}
-                          </small>
-                        </button>
-                      );
-                    })
+                    <>
+                      {events.slice(0, SHOWN_EVENTS).map((event) => (
+                        <PersonEvent
+                          key={event.id}
+                          event={event}
+                          onEvent={onEvent}
+                        />
+                      ))}
+                      {events.length > SHOWN_EVENTS ? (
+                        <details className="person-more">
+                          <summary>
+                            Ещё{" "}
+                            {countOf(events.length - SHOWN_EVENTS, EVENT_WORDS)}
+                          </summary>
+                          {events.slice(SHOWN_EVENTS).map((event) => (
+                            <PersonEvent
+                              key={event.id}
+                              event={event}
+                              onEvent={onEvent}
+                            />
+                          ))}
+                        </details>
+                      ) : null}
+                    </>
                   ) : (
                     <p className="person-no-events">
                       События пока не назначены
@@ -539,8 +574,8 @@ export function People({
                   ) : null}
                 </div>
                 {sources.length ? (
-                  <div className="person-sources">
-                    <span>Документы</span>
+                  <details className="person-sources">
+                    <summary>Документы · {sources.length}</summary>
                     {sources.map((document) => (
                       <button
                         key={document.id}
@@ -557,7 +592,7 @@ export function People({
                         <ArrowUpRight size={15} />
                       </button>
                     ))}
-                  </div>
+                  </details>
                 ) : null}
               </article>
             );

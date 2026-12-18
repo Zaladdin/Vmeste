@@ -55,6 +55,25 @@ function notes(event: TripEvent): string {
     .join("\n");
 }
 
+/** The zone's city, unless the ticket already names that city. */
+function ZoneNote({ zone, city }: { zone?: string; city?: string }) {
+  if (!zone) return null;
+  const name = zoneCity(zone);
+  if (city && name.toLocaleLowerCase("ru") === city.toLocaleLowerCase("ru"))
+    return null;
+  return <small>{name}</small>;
+}
+
+function BookingNotes({ text }: { text: string }) {
+  if (!text.trim()) return null;
+  return (
+    <details className="booking-more">
+      <summary>Подробнее</summary>
+      <p className="booking-notes">{text}</p>
+    </details>
+  );
+}
+
 function ordered(events: TripEvent[]): TripEvent[] {
   return [...events].sort(
     (a, b) =>
@@ -220,9 +239,6 @@ export function Tickets({
                       >
                         {event.title}
                       </button>
-                      {notes(event) ? (
-                        <p className="booking-notes">{notes(event)}</p>
-                      ) : null}
                     </div>
                   </header>
                   <div className="ticket-journey">
@@ -242,7 +258,10 @@ export function Tickets({
                           year: "numeric",
                         })}
                       </span>
-                      <small>{zoneCity(event.timeZone)}</small>
+                      <ZoneNote
+                        zone={event.timeZone}
+                        city={hasRoute ? route[0] : undefined}
+                      />
                     </div>
                     <div className="ticket-path" aria-hidden="true">
                       <span />
@@ -268,9 +287,10 @@ export function Tickets({
                               year: "numeric",
                             })}
                           </span>
-                          <small>
-                            {event.endTimeZone && zoneCity(event.endTimeZone)}
-                          </small>
+                          <ZoneNote
+                            zone={event.endTimeZone}
+                            city={hasRoute ? route[1] : undefined}
+                          />
                         </>
                       ) : (
                         <span className="ticket-time-unknown">
@@ -279,6 +299,7 @@ export function Tickets({
                       )}
                     </div>
                   </div>
+                  <BookingNotes text={notes(event)} />
                 </div>
                 <DocumentStub
                   event={event}
@@ -332,9 +353,6 @@ export function Accommodation({
                     >
                       {event.title}
                     </button>
-                    {notes(event) ? (
-                      <p className="booking-notes">{notes(event)}</p>
-                    ) : null}
                   </div>
                 </header>
                 <div className="stay-dates">
@@ -387,6 +405,7 @@ export function Accommodation({
                     <ArrowUpRight size={16} />
                   </a>
                 ) : null}
+                <BookingNotes text={notes(event)} />
               </div>
               <DocumentStub
                 event={event}

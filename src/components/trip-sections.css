@@ -191,6 +191,31 @@
 .booking-title:hover {
   color: var(--ink);
 }
+.booking-more {
+  margin-top: 18px;
+}
+.booking-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.booking-more > summary::-webkit-details-marker {
+  display: none;
+}
+.booking-more > summary::after {
+  content: "▾";
+  font-size: var(--text-xs);
+  transition: transform 0.15s;
+}
+.booking-more[open] > summary::after {
+  transform: rotate(180deg);
+}
 .booking-notes {
   white-space: pre-line;
   color: var(--muted);

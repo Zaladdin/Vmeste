@@ -209,7 +209,7 @@ export function syncStatusText(status: SyncStatus): string | undefined {
     case "offline":
       return "Нет связи: изменения отправятся на другие устройства позже.";
     case "not-ready":
-      return "Синхронизация между устройствами не настроена: нужна миграция trip_sync в Supabase.";
+      return "Синхронизация между устройствами пока не настроена: поездки есть только на этом устройстве.";
     case "error":
       return `Синхронизация: ${status.message}`;
     default:

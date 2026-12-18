@@ -1,10 +1,11 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  copyFileKind,
   createBackup as createScopedBackup,
   restoreBackup as restoreScopedBackup,
 } from "./backup";
-import { sampleTrip } from "./model";
+import { exportTrip, sampleTrip } from "./model";
 import { createAccountStorage } from "./storage";
 import { updateProfile } from "./people-directory";
 const storage = createAccountStorage("44444444-4444-4444-8444-444444444444");
@@ -149,5 +150,16 @@ describe("complete trip backup", () => {
     expect(await backup.text()).not.toContain("cloudJobId");
     const restored = await restoreBackup(backup);
     expect((await listDocuments(restored.id))[0].recognition).toBeUndefined();
+  });
+});
+
+describe("kind of a saved copy", () => {
+  it("recognises a full copy with documents", async () => {
+    const { trip } = await fixture();
+    expect(await copyFileKind(await createBackup(trip.id))).toBe("backup");
+  });
+  it("treats a plan export and anything else as a plan file", async () => {
+    expect(await copyFileKind(new Blob([exportTrip(sampleTrip)]))).toBe("plan");
+    expect(await copyFileKind(new Blob(["not json"]))).toBe("plan");
   });
 });

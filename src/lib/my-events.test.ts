@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { sampleTrip, type Trip, type TripEvent } from "./model";
-import { onlyMyEvents, parseSelfChoice, selfMember } from "./my-events";
+import {
+  eventsForMember,
+  onlyMyEvents,
+  parseSelfChoice,
+  selfMember,
+  setMemberEvents,
+} from "./my-events";
 
 const base = sampleTrip.events[0];
 const event = (id: string, memberIds: string[]): TripEvent => ({
@@ -41,6 +47,24 @@ describe("only my events", () => {
   });
 });
 
+describe("a person's events", () => {
+  it("lists the person's own events and the shared ones", () => {
+    expect(eventsForMember(trip, "me").map((e) => e.id)).toEqual([
+      "mine",
+      "both",
+      "shared",
+    ]);
+  });
+  it("counts events with nobody marked for a lone traveller", () => {
+    const solo = {
+      ...trip,
+      members: [{ id: "me", name: "Вы" }],
+      events: [event("flight", [])],
+    };
+    expect(eventsForMember(solo, "me").map((e) => e.id)).toEqual(["flight"]);
+  });
+});
+
 describe("who am I", () => {
   it("uses the saved person while it exists", () => {
     expect(selfMember(trip, "anna")).toBe("anna");
@@ -62,5 +86,25 @@ describe("who am I", () => {
       onlyMine: false,
     });
     expect(parseSelfChoice(undefined)).toEqual({ onlyMine: false });
+  });
+});
+
+describe("set a person's events", () => {
+  const ids = (next: Trip, id: string) =>
+    next.events.find((item) => item.id === id)?.memberIds;
+  it("adds and removes the person in events with participants", () => {
+    const next = setMemberEvents(trip, "anna", ["mine"]);
+    expect(ids(next, "mine")).toEqual(["me", "anna"]);
+    expect(ids(next, "both")).toEqual(["me"]);
+  });
+  it("leaves shared events alone", () => {
+    expect(ids(setMemberEvents(trip, "anna", []), "shared")).toEqual([]);
+  });
+  it("never turns an event into a shared one by removing its last person", () => {
+    expect(ids(setMemberEvents(trip, "anna", []), "annas")).toEqual(["anna"]);
+  });
+  it("does not change the trip it was given", () => {
+    setMemberEvents(trip, "anna", ["mine"]);
+    expect(ids(trip, "mine")).toEqual(["me"]);
   });
 });

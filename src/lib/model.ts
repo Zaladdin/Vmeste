@@ -21,17 +21,30 @@ const date = z
       return false;
     }
   }, "Некорректная дата");
+function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("ru", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
 const zone = z
   .string()
   .max(80)
-  .refine((value) => {
-    try {
-      new Intl.DateTimeFormat("ru", { timeZone: value });
-      return true;
-    } catch {
-      return false;
-    }
-  }, "Укажите часовой пояс, например Europe/Istanbul");
+  .refine(isTimeZone, "Укажите часовой пояс, например Europe/Rome");
+
+/** The device's own time zone: the default for a new trip. */
+export function deviceTimeZone(
+  read: () => string = () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+): string {
+  try {
+    const value = read();
+    return value && isTimeZone(value) ? value : "UTC";
+  } catch {
+    return "UTC";
+  }
+}
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 export const eventSchema = z

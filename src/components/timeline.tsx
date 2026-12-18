@@ -1,5 +1,6 @@
 "use client";
 import { useEffect } from "react";
+import { zoneCity } from "@/lib/time-zones";
 import {
   BedDouble,
   Plane,
@@ -103,13 +104,28 @@ export function Timeline({
       </h2>
       {overnight.map((e) => (
         <div className="ongoing-stay" key={e.id}>
-          <BedDouble size={18} />
-          <span>
-            {e.details.split("\n")[0] || e.title}
-            {e.endLocal?.startsWith(date)
-              ? ` · выселение в ${e.endLocal.slice(11)}`
-              : " · проживание"}
+          <BedDouble size={18} aria-hidden="true" />
+          <span className="ongoing-stay-text">
+            <span>
+              {e.details.split("\n")[0] || e.title}
+              {e.endLocal?.startsWith(date)
+                ? ` · выселение в ${e.endLocal.slice(11)}`
+                : " · ночуем здесь"}
+            </span>
+            {e.location ? <small>{e.location}</small> : null}
           </span>
+          {e.location ? (
+            <a
+              className="text-button ongoing-stay-route"
+              href={mapLink(e.location)}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Маршрут: ${e.location}`}
+            >
+              Маршрут
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </a>
+          ) : null}
           <button className="text-button" onClick={() => onEdit(e)}>
             Детали
           </button>
@@ -205,13 +221,11 @@ export function Timeline({
                       </div>
                     </details>
                   </div>
-                  <p className="atlas-event-zone">
-                    {zone.split("/").pop()?.replaceAll("_", " ")}
-                  </p>
+                  <p className="atlas-event-zone">{zoneCity(zone)}</p>
                   {arrival ? (
                     <div className="event-end">
                       Отправление: {formatDate(item.date)}, {item.time} ·{" "}
-                      {item.timeZone.split("/").pop()?.replaceAll("_", " ")}
+                      {zoneCity(item.timeZone)}
                     </div>
                   ) : item.endLocal ? (
                     <div className="event-end">
@@ -226,11 +240,7 @@ export function Timeline({
                         : ""}
                       {item.endLocal.slice(11)}{" "}
                       <span>
-                        ·{" "}
-                        {item.endTimeZone
-                          ?.split("/")
-                          .pop()
-                          ?.replaceAll("_", " ")}
+                        · {item.endTimeZone ? zoneCity(item.endTimeZone) : ""}
                       </span>
                     </div>
                   ) : null}

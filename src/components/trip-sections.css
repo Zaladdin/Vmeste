@@ -752,24 +752,43 @@
   font-size: var(--text-sm);
   line-height: 1.5;
 }
-.person-identity {
-  margin: 12px 0 0 62px;
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-.person-identity > summary {
-  min-height: 32px;
-  cursor: pointer;
-  width: fit-content;
-  padding: 7px 0;
-}
-.person-identity .identity-code {
-  padding: 5px 0;
+.person-bookings .person-assign {
   color: var(--ink);
+  font-weight: 600;
 }
-.person-identity .identity-code button {
-  min-width: 44px;
+.member-event-list {
+  display: grid;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.member-event-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   min-height: 44px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.member-event-list input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--ink);
+}
+.member-event-list span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.member-event-list strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.member-event-list small {
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 .people-document-tools {
   border-top: 1px solid var(--line);
@@ -979,6 +998,9 @@
 .atlas-timeline .ongoing-stay .text-button {
   min-height: 44px;
 }
+.atlas-timeline .ongoing-stay-text {
+  flex: 1 1 calc(100% - 40px);
+}
 .atlas-timeline .add-day-button {
   min-height: 44px;
   color: var(--ink);
@@ -1022,9 +1044,6 @@
 @media (max-width: 620px) {
   .travel-section-heading h2 {
     font-size: 25px;
-  }
-  .person-identity {
-    margin-left: 58px;
   }
   .atlas-timeline .event-row {
     gap: 10px;

@@ -1,6 +1,7 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { Dialog, Field, FormError } from "./dialog";
+import { ZoneSelect } from "./zone-select";
 import {
   type BookingDraft,
   type ImportOptions,
@@ -170,15 +171,11 @@ export function RecognitionReview({
                   />
                 </Field>
               </div>
-              <Field
-                label="Часовой пояс начала"
-                hint="Например, Asia/Baku или Europe/Istanbul"
-              >
-                <input
-                  required
-                  placeholder="Europe/Istanbul"
+              <Field label="Часовой пояс начала">
+                <ZoneSelect
+                  inUse={[draft.endTimeZone ?? ""]}
                   value={draft.timeZone ?? ""}
-                  onChange={(e) => update(index, "timeZone", e.target.value)}
+                  onChange={(zone) => update(index, "timeZone", zone)}
                 />
               </Field>
               <div className="form-grid">
@@ -211,14 +208,15 @@ export function RecognitionReview({
                 </Field>
               </div>
               <Field label="Часовой пояс окончания">
-                <input
+                <ZoneSelect
                   required={
                     draft.kind !== "transport" ||
                     !!draft.endDate ||
                     !!draft.endTime
                   }
+                  inUse={[draft.timeZone ?? ""]}
                   value={draft.endTimeZone ?? ""}
-                  onChange={(e) => update(index, "endTimeZone", e.target.value)}
+                  onChange={(zone) => update(index, "endTimeZone", zone)}
                 />
               </Field>
               <Field label="Место или адрес">

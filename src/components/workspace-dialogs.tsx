@@ -7,6 +7,7 @@ import {
   UsersRound,
   Download,
   FileText,
+  FolderOpen,
   Laptop,
   Luggage,
   Map as MapIcon,
@@ -24,7 +25,7 @@ import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { Dialog } from "./dialog";
 import { ThemeSwitch } from "./theme-switch";
 
-/** The "More" menu: trip sections, files, settings and deletion. */
+/** The "More" menu: this trip, copies and data, and all trips. */
 export function MoreMenu({
   trip,
   documentsCount,
@@ -43,13 +44,10 @@ export function MoreMenu({
   onPeople,
   onCities,
   onGroup,
-  onExportPlan,
+  onSaveCopy,
   onExportCalendar,
-  onBackup,
-  onImportPlan,
-  onRestoreBackup,
+  onOpenCopy,
   onAbout,
-  onDeleteTrip,
 }: {
   trip?: Trip;
   /** Null while the list is still loading. */
@@ -71,19 +69,17 @@ export function MoreMenu({
   onPeople: () => void;
   onCities: () => void;
   onGroup: () => void;
-  onExportPlan: () => void;
+  onSaveCopy: () => void;
   onExportCalendar: () => void;
-  onBackup: () => void;
-  onImportPlan: () => void;
-  onRestoreBackup: () => void;
+  onOpenCopy: () => void;
   onAbout: () => void;
-  onDeleteTrip: () => void;
 }) {
   return (
     <Dialog title={trip?.title ?? "Ваши поездки"} onClose={onClose}>
       <div className="atlas-menu-list">
         {trip ? (
           <>
+            <p className="atlas-menu-group">Поездка</p>
             <button onClick={() => onNavigate("map")}>
               <MapIcon size={20} />
               Карта
@@ -114,6 +110,39 @@ export function MoreMenu({
             </button>
           </>
         ) : null}
+        <p className="atlas-menu-group">Копии и данные</p>
+        {trip ? (
+          <>
+            <button
+              disabled={busy}
+              onClick={onSaveCopy}
+              className={backupNeeded ? "needs-attention" : undefined}
+            >
+              <Download size={20} />
+              Сохранить копию
+              {backupNeeded ? (
+                <span className="atlas-menu-count">пора</span>
+              ) : null}
+            </button>
+            <button onClick={onExportCalendar}>
+              <CalendarPlus size={20} />
+              {onlyMine ? "Мои события в календарь" : "Добавить в календарь"}
+            </button>
+          </>
+        ) : null}
+        <button disabled={busy} onClick={onOpenCopy}>
+          <Upload size={20} />
+          Открыть копию
+        </button>
+        <button onClick={onAbout}>
+          <CircleHelp size={20} />
+          Где хранятся мои данные
+        </button>
+        <p className="atlas-menu-group">Все поездки</p>
+        <button onClick={onNewTrip}>
+          <Luggage size={20} />
+          Новая поездка
+        </button>
         <button onClick={onPeople}>
           <Contact size={20} />
           Все участники
@@ -130,51 +159,6 @@ export function MoreMenu({
           <Users size={20} />
           Комнаты и приглашения
         </button>
-        <button onClick={onNewTrip}>
-          <Luggage size={20} />
-          Новая поездка
-        </button>
-        {trip ? (
-          <>
-            <button onClick={onExportPlan}>
-              <Download size={20} />
-              Экспорт плана без файлов
-            </button>
-            <button onClick={onExportCalendar}>
-              <CalendarPlus size={20} />
-              {onlyMine ? "Мои события в календарь" : "Добавить в календарь"}
-            </button>
-            <button
-              disabled={busy}
-              onClick={onBackup}
-              className={backupNeeded ? "needs-attention" : undefined}
-            >
-              <Download size={20} />
-              Резервная копия с документами
-              {backupNeeded ? (
-                <span className="atlas-menu-count">пора</span>
-              ) : null}
-            </button>
-          </>
-        ) : null}
-        <button onClick={onImportPlan}>
-          <Upload size={20} />
-          Импорт плана JSON
-        </button>
-        <button disabled={busy} onClick={onRestoreBackup}>
-          <Upload size={20} />
-          Восстановить копию с документами
-        </button>
-        <button onClick={onAbout}>
-          <CircleHelp size={20} />
-          Как это работает
-        </button>
-        {trip ? (
-          <button className="danger-text" onClick={onDeleteTrip}>
-            <Trash2 size={20} />
-            Удалить поездку
-          </button>
-        ) : null}
       </div>
       <p className="atlas-storage-note">
         <Laptop size={16} />
@@ -215,7 +199,7 @@ export function AccountMenu({
         </button>
         <button onClick={onAbout}>
           <CircleHelp size={20} />
-          Как это работает
+          Где хранятся мои данные
         </button>
       </div>
     </Dialog>
@@ -251,40 +235,95 @@ export function DeleteTripDialog({
   );
 }
 
+/** Choose what goes into a saved copy of the trip. */
+export function SaveCopyDialog({
+  busy,
+  onClose,
+  onFullCopy,
+  onPlanOnly,
+}: {
+  busy: boolean;
+  onClose: () => void;
+  onFullCopy: () => void;
+  onPlanOnly: () => void;
+}) {
+  return (
+    <Dialog title="Сохранить копию поездки" onClose={onClose}>
+      <div className="atlas-menu-list copy-choices">
+        <button disabled={busy} onClick={onFullCopy}>
+          <Download size={20} />
+          <span>
+            <strong>Поездка и документы</strong>
+            <small>
+              План, участники, расходы и оригиналы файлов. Подходит для переноса
+              на другое устройство. В копии личные документы — храните её в
+              надёжном месте.
+            </small>
+          </span>
+        </button>
+        <button disabled={busy} onClick={onPlanOnly}>
+          <FileText size={20} />
+          <span>
+            <strong>Только план</strong>
+            <small>
+              События, участники и расходы без файлов. Маленький файл, чтобы
+              поделиться планом.
+            </small>
+          </span>
+        </button>
+      </div>
+      <p className="muted">
+        Открыть копию можно здесь же: «Ещё» → «Открыть копию». Она добавится
+        отдельной поездкой и ничего не перезапишет.
+      </p>
+    </Dialog>
+  );
+}
+
 export function AboutDialog({
   offlineReady,
+  syncText,
   onClose,
 }: {
   offlineReady: boolean;
+  /** Sync status between this account's devices, if sync is active. */
+  syncText?: string;
   onClose: () => void;
 }) {
   return (
-    <Dialog title="Ваш план под рукой" onClose={onClose}>
-      <div className="about-copy">
-        <p>
-          Это первая локальная версия Вместе. Создавайте поездки, добавляйте
-          события, адреса и файлы билетов.
-        </p>
-        <p>
-          Данные хранятся только в этом браузере. Очистка данных сайта удалит
-          их. Сохраните резервную копию с документами через меню поездки.
-          Обычный JSON-экспорт содержит только план. Копия содержит личные
-          документы: храните её в надёжном месте.
-        </p>
-        <p>
-          Участников можно пригласить в комнату с общим планом. Поездки, события
-          и расходы синхронизируются между вашими устройствами, когда в Supabase
-          включена синхронизация; файлы документов пока остаются в браузере, где
-          их загрузили. Билеты и бронь отеля распознаются при загрузке. Основной
-          способ — через локальный Codex CLI с твоим аккаунтом и его лимитами.
-          Для этого нужен интернет; результат сохраняется здесь.
-        </p>
-        <p>
+    <Dialog title="Где хранятся ваши данные" onClose={onClose}>
+      <dl className="about-copy data-facts">
+        <dt>На этом устройстве</dt>
+        <dd>
+          Поездки, события, участники, расходы и оригиналы документов хранятся в
+          этом браузере. Если очистить данные сайта или открыть приложение в
+          другом браузере, их здесь не будет — сохраните копию.
+        </dd>
+        <dt>Между устройствами</dt>
+        <dd>
+          {syncText ??
+            "Синхронизация выключена: на другом устройстве этих поездок не будет."}{" "}
+          Файлы документов не синхронизируются — они остаются в браузере, где их
+          загрузили.
+        </dd>
+        <dt>Распознавание билетов</dt>
+        <dd>
+          Если оно включено, копия загруженного файла отправляется на
+          распознавание через интернет, а найденные события добавляются в план.
+          Распознавание может ошибаться — проверяйте даты и время.
+        </dd>
+        <dt>Копия</dt>
+        <dd>
+          «Ещё» → «Сохранить копию». Полная копия содержит поездку и оригиналы
+          документов, план — только события, участников и расходы.
+        </dd>
+        <dt>Без интернета</dt>
+        <dd>
           {offlineReady
-            ? "Оболочка приложения сохранена на этом устройстве. Для новой проверки входа и загрузки карты нужен интернет."
-            : "Для первого открытия нужен интернет или доступ к локальному серверу. В режиме разработки офлайн-запуск не включён."}
-        </p>
-      </div>
+            ? "Приложение сохранено на этом устройстве. Для входа и карты нужен интернет."
+            : "Для первого открытия нужен интернет."}
+        </dd>
+      </dl>
       <button className="button primary" onClick={onClose}>
         Понятно
       </button>
@@ -297,14 +336,12 @@ export function EmptyTrips({
   failed,
   busy,
   onCreate,
-  onImportPlan,
-  onRestoreBackup,
+  onOpenCopy,
 }: {
   failed: boolean;
   busy: boolean;
   onCreate: () => void;
-  onImportPlan: () => void;
-  onRestoreBackup: () => void;
+  onOpenCopy: () => void;
 }) {
   return (
     <div className="empty-trips">
@@ -323,13 +360,9 @@ export function EmptyTrips({
         <Plus size={19} />
         Создать поездку
       </button>
-      <button className="text-button" onClick={onImportPlan}>
-        <Upload size={16} />
-        Импортировать сохранённый план
-      </button>
-      <button className="text-button" disabled={busy} onClick={onRestoreBackup}>
-        <Upload size={16} />
-        Восстановить копию с документами
+      <button className="text-button" disabled={busy} onClick={onOpenCopy}>
+        <FolderOpen size={16} />
+        Открыть сохранённую копию
       </button>
     </div>
   );

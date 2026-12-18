@@ -130,9 +130,9 @@ describe("recognition repository", () => {
       cloudUserId: userId,
       attemptId,
     });
-    await expect(beginRecognition(document.id)).rejects.toThrow(/очереди/);
+    await expect(beginRecognition(document.id)).rejects.toThrow(/уже ждёт распознавания/);
     await updateCloudRecognition(document.id, attemptId, jobId, "processing");
-    await expect(beginRecognition(document.id)).rejects.toThrow(/очереди/);
+    await expect(beginRecognition(document.id)).rejects.toThrow(/уже ждёт распознавания/);
     await updateCloudRecognition(document.id, attemptId, jobId, "failed");
     expect(
       (await beginRecognition(document.id)).document.recognition?.cloudJobId,

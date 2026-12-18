@@ -1045,7 +1045,7 @@ export function createAccountStorage(userId: string) {
           document.recognition.status === "processing")
       )
         throw new Error(
-          "Документ уже в очереди распознавания. Дождитесь результата.",
+          "Документ уже ждёт распознавания. Дождитесь результата.",
         );
       if (
         document.recognition?.status === "processing" &&

@@ -11,6 +11,7 @@ import {
   eventsForDay,
   sortTrips,
   pickCurrentTrip,
+  deviceTimeZone,
   type Trip,
 } from "./model";
 
@@ -238,5 +239,20 @@ describe("trip expenses", () => {
     expect(copy.expenses?.[0].splitAmong).toContain(anna.id);
     expect(copy.expenses?.[0].id).not.toBe("e1");
     expect(() => parseTrip(copy)).not.toThrow();
+  });
+});
+
+describe("device time zone", () => {
+  it("uses the time zone the device reports", () => {
+    expect(deviceTimeZone(() => "Asia/Baku")).toBe("Asia/Baku");
+  });
+  it("falls back to UTC when the device reports nothing usable", () => {
+    expect(deviceTimeZone(() => "")).toBe("UTC");
+    expect(deviceTimeZone(() => "Not/AZone")).toBe("UTC");
+    expect(
+      deviceTimeZone(() => {
+        throw new Error("no Intl");
+      }),
+    ).toBe("UTC");
   });
 });

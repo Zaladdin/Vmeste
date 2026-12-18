@@ -110,6 +110,16 @@ export async function createBackup(
     throw new Error("Копия должна быть не больше 128 МБ.");
   return blob;
 }
+/**
+ * Which kind of saved copy a file is, judged by its first bytes so a large
+ * copy is not read twice: a full copy with documents, or a plan file.
+ */
+export async function copyFileKind(file: Blob): Promise<"backup" | "plan"> {
+  const head = await file.slice(0, 256).text();
+  return /^\s*\{\s*"format"\s*:\s*"vmeste-backup"/.test(head)
+    ? "backup"
+    : "plan";
+}
 export interface RestoredBackup {
   trip: Trip;
   /** Set when the trip came back but its people's contacts could not. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atlasDate, initialAtlasDay } from "./atlas-day";
+import { atlasDate, initialAtlasDay, relativeDayLabel } from "./atlas-day";
 import { sampleTrip } from "./model";
 
 describe("Atlas selected travel day", () => {
@@ -31,5 +31,21 @@ describe("Atlas selected travel day", () => {
     expect(
       atlasDate("Pacific/Honolulu", new Date("2027-05-11T04:00:00Z")),
     ).toBe("2027-05-10");
+  });
+});
+
+describe("relative day labels", () => {
+  it("names today and tomorrow", () => {
+    expect(relativeDayLabel("2027-05-12", "2027-05-12")).toBe("сегодня");
+    expect(relativeDayLabel("2027-05-13", "2027-05-12")).toBe("завтра");
+  });
+  it("crosses month and year ends", () => {
+    expect(relativeDayLabel("2027-06-01", "2027-05-31")).toBe("завтра");
+    expect(relativeDayLabel("2028-01-01", "2027-12-31")).toBe("завтра");
+  });
+  it("leaves other days unnamed", () => {
+    expect(relativeDayLabel("2027-05-11", "2027-05-12")).toBeUndefined();
+    expect(relativeDayLabel("2027-05-14", "2027-05-12")).toBeUndefined();
+    expect(relativeDayLabel("2027-05-12", "")).toBeUndefined();
   });
 });

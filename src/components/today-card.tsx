@@ -18,12 +18,12 @@ import {
 import { atlasDate } from "@/lib/atlas-day";
 import { currentStay, remainingText, untilText, upNext } from "@/lib/today";
 import { kindIcons } from "./timeline";
+import { zoneCity } from "@/lib/time-zones";
 
 /** The countdown refreshes twice a minute; seconds are never shown. */
 const TICK_MS = 30_000;
 
-const cityOf = (zone: string) =>
-  zone.split("/").pop()?.replaceAll("_", " ") ?? zone;
+const cityOf = zoneCity;
 
 function documentLabel(event: TripEvent): string {
   if (event.kind === "flight" || event.kind === "transport")

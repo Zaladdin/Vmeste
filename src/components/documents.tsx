@@ -10,6 +10,9 @@ import {
   ScanLine,
   Check,
   LoaderCircle,
+  Search,
+  Ticket,
+  BedDouble,
 } from "lucide-react";
 import {
   type Trip,
@@ -25,6 +28,13 @@ import { RecognitionReview } from "./recognition-review";
 import { openDocument } from "@/lib/open-document";
 import { RecognitionBudget, useRecognitionBudget } from "./recognition-budget";
 import { STATIC_HOSTING } from "@/lib/deployment";
+import {
+  DOCUMENT_CATEGORIES,
+  documentCategory,
+  filterDocuments,
+  type DocumentCategory,
+  type DocumentFilter,
+} from "@/lib/document-filter";
 import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { CloudWorkerStatus } from "./cloud-worker-status";
 import {
@@ -39,6 +49,12 @@ function cloudPending(document: StoredDocument) {
     ["queued", "processing"].includes(document.recognition.status),
   );
 }
+function DocumentIcon({ category }: { category: DocumentCategory }) {
+  if (category === "tickets") return <Ticket size={22} aria-hidden="true" />;
+  if (category === "stays") return <BedDouble size={22} aria-hidden="true" />;
+  return <FileText size={22} aria-hidden="true" />;
+}
+
 export function Documents({
   trip,
   documents,
@@ -78,6 +94,11 @@ export function Documents({
   } = useAccountStorage();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
+  const [filter, setFilter] = useState<DocumentFilter>({
+    query: "",
+    category: "all",
+  });
+  const shown = filterDocuments(documents, trip, filter);
   const [working, setWorking] = useState(false);
   const busy = working || queueBusy;
   const setBusy = setWorking;
@@ -175,7 +196,7 @@ export function Documents({
         saved.document.recognition?.cloudJobId &&
         ["queued", "processing"].includes(saved.document.recognition.status)
       ) {
-        setNotice("Этот документ уже в очереди. Новое задание не создано.");
+        setNotice("Этот документ уже загружен и ждёт распознавания.");
       } else if (
         autoRecognize &&
         !cloudEnabled &&
@@ -219,11 +240,11 @@ export function Documents({
           started.attemptId,
           jobId,
           "queued",
-          "Отправка в очередь не подтверждена. Нажмите «Повторить отправку».",
+          "Не отправлено на распознавание. Нажмите «Повторить отправку».",
         );
         await onRefresh();
-        setNotice(
-          "Документ сохранён. Отправка в очередь не подтверждена — нажмите «Повторить отправку» у документа. Новая платная попытка не создаётся.",
+        setError(
+          "Документ сохранён, но не отправлен на распознавание. Нажмите «Повторить отправку» у документа — повторная отправка бесплатна.",
         );
       }
       return;
@@ -420,21 +441,6 @@ export function Documents({
           <p className="muted">Билеты и бронирования всегда рядом с планом.</p>
         </div>
       </div>
-      <CloudAccount account={cloud} disabled={busy} />
-      {cloudUserId ? (
-        <CloudWorkerStatus key={cloudUserId} userId={cloudUserId} />
-      ) : null}
-      {STATIC_HOSTING ? (
-        <p className="recognition-notice">
-          План и документы хранятся в браузере этого устройства. Добавляйте
-          события вручную
-          {cloudEnabled
-            ? " или отправляйте документы в очередь распознавания."
-            : ". Для облачного распознавания войдите в аккаунт после подключения облака."}
-        </p>
-      ) : !cloudEnabled ? (
-        <RecognitionBudget budget={budget} disabled={busy} />
-      ) : null}
       <div
         className="upload-area"
         onDragOver={(e) => e.preventDefault()}
@@ -492,13 +498,13 @@ export function Documents({
         />
         <small>
           {cloudEnabled
-            ? "При автоматическом распознавании копия файла передаётся в закрытое облачное хранилище. Обработчик использует лимиты и кредиты Codex. План остаётся на этом устройстве."
+            ? "Для распознавания копия файла отправляется в закрытое хранилище вашего аккаунта. Сам файл и план остаются на этом устройстве."
             : STATIC_HOSTING
               ? "Файл сохраняется только в этом браузере. Синхронизации с другими устройствами пока нет."
               : provider === "codex"
-                ? "Распознавание через твой аккаунт Codex: расходуются его лимиты и кредиты. Требуется интернет. Файл сохраняется в этом браузере."
+                ? "Файл сохранится в этом браузере. Для распознавания нужен интернет; оно расходует дневной лимит попыток."
                 : provider === "openai"
-                  ? "Файл сохранится в этом браузере. Для распознавания документ отправляется в OpenAI API; требуется интернет и баланс API."
+                  ? "Файл сохранится в этом браузере. Для распознавания документ отправляется AI-сервису через интернет."
                   : "Файл сохранится в этом браузере. Для распознавания документ передаётся выбранному AI-сервису; нужен интернет."}
         </small>
       </div>
@@ -522,17 +528,70 @@ export function Documents({
           {error}
         </p>
       ) : null}
-      {queueError ? (
+      {queueError && !error ? (
         <p role="status" className="muted">
           {queueError}
         </p>
       ) : null}
+      <details className="recognition-settings">
+        <summary>Как работает распознавание</summary>
+        <CloudAccount account={cloud} disabled={busy} />
+        {cloudUserId ? (
+          <CloudWorkerStatus key={cloudUserId} userId={cloudUserId} />
+        ) : null}
+        {STATIC_HOSTING ? (
+          <p className="recognition-notice">
+            План и документы хранятся в браузере этого устройства. Добавляйте
+            события вручную
+            {cloudEnabled
+              ? " или отправляйте документы на распознавание."
+              : ". Для облачного распознавания войдите в аккаунт после подключения облака."}
+          </p>
+        ) : !cloudEnabled ? (
+          <RecognitionBudget budget={budget} disabled={busy} />
+        ) : null}
+      </details>
+      {documents.length > 1 ? (
+        <div className="documents-filter">
+          <label className="documents-search">
+            <Search size={17} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Поиск документов"
+              placeholder="Поиск по названию или событию"
+              value={filter.query}
+              onChange={(event) =>
+                setFilter({ ...filter, query: event.target.value })
+              }
+            />
+          </label>
+          <div
+            className="documents-categories"
+            role="group"
+            aria-label="Тип документов"
+          >
+            {DOCUMENT_CATEGORIES.map((category) => (
+              <button
+                key={category.id}
+                type="button"
+                aria-pressed={filter.category === category.id}
+                onClick={() => setFilter({ ...filter, category: category.id })}
+              >
+                {category.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="documents-list">
+        {documents.length && !shown.length ? (
+          <p className="empty-note">Ничего не нашлось.</p>
+        ) : null}
         {documents.length ? (
-          documents.map((doc) => (
+          shown.map((doc) => (
             <article className="document-row" key={doc.id}>
               <span className="event-icon">
-                <FileText size={22} />
+                <DocumentIcon category={documentCategory(doc, trip)} />
               </span>
               <div className="document-info">
                 <strong>{doc.name}</strong>
@@ -543,7 +602,7 @@ export function Documents({
                         trip.events.find((event) => event.id === id)?.title,
                     )
                     .filter(Boolean)
-                    .join(" · ") || "Документ поездки"}{" "}
+                    .join(" · ") || "Не привязан к событию"}{" "}
                   ·{" "}
                   {doc.size < 1024 * 1024
                     ? `${Math.max(1, Math.round(doc.size / 1024))} КБ`
@@ -558,7 +617,7 @@ export function Documents({
                 ) : null}
                 {doc.recognition?.result?.usage ? (
                   <p className="document-meta">
-                    Codex:{" "}
+                    Расход распознавания:{" "}
                     {(
                       doc.recognition.result.usage.inputTokens +
                       doc.recognition.result.usage.outputTokens
@@ -588,8 +647,8 @@ export function Documents({
                     onClick={() => void stopQueued(doc)}
                   >
                     {doc.recognition?.status === "queued"
-                      ? "Отменить задание"
-                      : "Восстановить зависшее"}
+                      ? "Отменить распознавание"
+                      : "Сбросить распознавание"}
                   </button>
                 ) : null}
                 {doc.recognition?.status === "needs_review" &&

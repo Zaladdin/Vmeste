@@ -2,30 +2,78 @@
 import { useState, type FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Dialog, Field, FormError } from "./dialog";
-import { eventKinds, parseTrip, type Trip, type TripEvent } from "@/lib/model";
+import { ZoneSelect } from "./zone-select";
+import {
+  deviceTimeZone,
+  eventKinds,
+  parseTrip,
+  type Trip,
+  type TripEvent,
+} from "@/lib/model";
 
-const zones = [
-  "Europe/Istanbul",
-  "Asia/Baku",
-  "Europe/Moscow",
-  "Europe/Paris",
-  "Europe/Berlin",
-  "Europe/London",
-  "Asia/Dubai",
-  "Asia/Tbilisi",
-  "Asia/Tokyo",
-  "America/New_York",
-  "UTC",
-];
-function ZoneOptions() {
-  return (
-    <datalist id="timezones">
-      {zones.map((z) => (
-        <option key={z} value={z} />
-      ))}
-    </datalist>
-  );
+/** Labels, hints and default times that fit each kind of event. */
+const KIND_FORM = {
+  flight: {
+    title: "Маршрут",
+    titleHint: "Баку → Рим",
+    start: "Вылет",
+    startTime: "",
+    end: "Прилёт",
+    location: "Аэропорт вылета",
+    locationHint: "Аэропорт Гейдар Алиев",
+    notes: "Номер рейса, бронь, багаж…",
+  },
+  stay: {
+    title: "Отель или жильё",
+    titleHint: "Hotel Artemide",
+    start: "Заезд",
+    startTime: "14:00",
+    end: "Выезд",
+    location: "Адрес",
+    locationHint: "Via Nazionale 22, Roma",
+    notes: "Номер брони, как попасть внутрь…",
+  },
+  transport: {
+    title: "Маршрут",
+    titleHint: "Рим → Флоренция",
+    start: "Отправление",
+    startTime: "",
+    end: "Прибытие",
+    location: "Откуда отправление",
+    locationHint: "Вокзал Термини",
+    notes: "Номер поезда, вагон и место…",
+  },
+  activity: {
+    title: "Название",
+    titleHint: "Колизей, ужин, прогулка",
+    start: "Начало",
+    startTime: "10:00",
+    end: "Окончание",
+    location: "Место или адрес",
+    locationHint: "Piazza del Colosseo",
+    notes: "Билеты, идеи, что взять с собой…",
+  },
+} satisfies Record<
+  TripEvent["kind"],
+  {
+    title: string;
+    titleHint: string;
+    start: string;
+    startTime: string;
+    end: string;
+    location: string;
+    locationHint: string;
+    notes: string;
+  }
+>;
+
+/** The next calendar day, for a default check-out. */
+function nextDay(day: string): string {
+  const next = new Date(`${day}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
 }
+
 const messageOf = (error: unknown) =>
   error instanceof Error
     ? error.message
@@ -34,10 +82,13 @@ const messageOf = (error: unknown) =>
 export function TripEditor({
   item,
   onSave,
+  onDelete,
   onClose,
 }: {
   item?: Trip;
   onSave: (trip: Trip) => Promise<void>;
+  /** Only for an existing trip: asks to confirm, then deletes it. */
+  onDelete?: () => void;
   onClose: () => void;
 }) {
   const [error, setError] = useState("");
@@ -123,16 +174,14 @@ export function TripEditor({
         </div>
         <Field
           label="Часовой пояс поездки"
-          hint="Время событий можно настроить отдельно."
+          hint="По нему считается время в плане. У события можно указать свой."
         >
-          <input
+          <ZoneSelect
             name="timeZone"
-            list="timezones"
-            defaultValue={item?.timeZone ?? "Europe/Istanbul"}
-            required
+            defaultValue={item?.timeZone ?? deviceTimeZone()}
+            inUse={[deviceTimeZone()]}
           />
         </Field>
-        <ZoneOptions />
         <FormError message={error} />
         <div className="form-actions">
           <button
@@ -153,6 +202,19 @@ export function TripEditor({
                 : "Создать поездку"}
           </button>
         </div>
+        {item && onDelete ? (
+          <div className="form-danger">
+            <button
+              type="button"
+              className="button danger-quiet"
+              disabled={busy}
+              onClick={onDelete}
+            >
+              <Trash2 size={17} aria-hidden="true" />
+              Удалить поездку
+            </button>
+          </div>
+        ) : null}
       </form>
     </Dialog>
   );
@@ -179,6 +241,22 @@ export function EventEditor({
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [kind, setKind] = useState<TripEvent["kind"]>(
+    item?.kind ?? initialKind ?? "activity",
+  );
+  const form = KIND_FORM[kind];
+  const day = item?.date ?? date;
+  const zonesInUse = [
+    trip.timeZone,
+    item?.timeZone ?? "",
+    item?.endTimeZone ?? "",
+  ];
+  const ownZones =
+    !!item &&
+    (item.timeZone !== trip.timeZone ||
+      (!!item.endTimeZone && item.endTimeZone !== trip.timeZone));
+  /** New events get defaults for their kind; a kind change resets them. */
+  const fresh = item ? "saved" : kind;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -232,7 +310,10 @@ export function EventEditor({
           <Field label="Тип события">
             <select
               name="kind"
-              defaultValue={item?.kind ?? initialKind ?? "activity"}
+              value={kind}
+              onChange={(event) =>
+                setKind(event.target.value as TripEvent["kind"])
+              }
             >
               {Object.entries(eventKinds).map(([key, label]) => (
                 <option key={key} value={key}>
@@ -241,11 +322,11 @@ export function EventEditor({
               ))}
             </select>
           </Field>
-          <Field label="Название">
+          <Field label={form.title}>
             <input
               name="title"
               defaultValue={item?.title}
-              placeholder="Куда отправимся?"
+              placeholder={form.titleHint}
               maxLength={160}
               required
               autoFocus
@@ -253,69 +334,83 @@ export function EventEditor({
           </Field>
         </div>
         <div className="form-grid">
-          <Field label="Дата">
+          <Field label={`${form.start}: дата`}>
             <input
               type="date"
               name="date"
               min={trip.startDate}
               max={trip.endDate}
-              defaultValue={item?.date ?? date}
+              defaultValue={day}
               required
             />
           </Field>
-          <Field label="Время начала">
+          <Field label={`${form.start}: время`}>
             <input
+              key={fresh}
               type="time"
               name="time"
-              defaultValue={item?.time ?? "10:00"}
+              defaultValue={item?.time ?? form.startTime}
               required
             />
           </Field>
         </div>
-        <Field label="Часовой пояс начала">
+        <Field
+          label={form.end}
+          hint={
+            kind === "stay"
+              ? "Дата и время выезда."
+              : "Необязательно. Местное время."
+          }
+        >
           <input
-            name="timeZone"
-            list="timezones"
-            defaultValue={item?.timeZone ?? trip.timeZone}
-            required
+            key={fresh}
+            type="datetime-local"
+            name="endLocal"
+            defaultValue={
+              item
+                ? item.endLocal
+                : kind === "stay" && nextDay(day) <= trip.endDate
+                  ? `${nextDay(day)}T12:00`
+                  : undefined
+            }
           />
         </Field>
-        <div className="form-grid">
-          <Field
-            label="Окончание / прилёт"
-            hint="Необязательно. Укажите местное время."
-          >
-            <input
-              type="datetime-local"
-              name="endLocal"
-              defaultValue={item?.endLocal}
-            />
-          </Field>
-          <Field label="Часовой пояс окончания">
-            <input
-              name="endTimeZone"
-              list="timezones"
-              defaultValue={item?.endTimeZone ?? trip.timeZone}
-            />
-          </Field>
-        </div>
-        <Field label="Место или адрес">
+        <Field label={form.location}>
           <input
             name="location"
             defaultValue={item?.location}
-            placeholder="Адрес отеля, аэропорт или название места"
+            placeholder={form.locationHint}
             maxLength={300}
           />
         </Field>
-        <Field label="Заметки">
-          <textarea
-            name="details"
-            defaultValue={item?.details}
-            placeholder="Номер рейса, детали бронирования, ваши идеи…"
-            rows={3}
-            maxLength={2000}
-          />
-        </Field>
+        <details className="form-more" open={ownZones}>
+          <summary>Часовые пояса и заметки</summary>
+          <div className="form-grid">
+            <Field label={`Пояс: ${form.start.toLowerCase()}`}>
+              <ZoneSelect
+                name="timeZone"
+                defaultValue={item?.timeZone ?? trip.timeZone}
+                inUse={zonesInUse}
+              />
+            </Field>
+            <Field label={`Пояс: ${form.end.toLowerCase()}`}>
+              <ZoneSelect
+                name="endTimeZone"
+                defaultValue={item?.endTimeZone ?? trip.timeZone}
+                inUse={zonesInUse}
+              />
+            </Field>
+          </div>
+          <Field label="Заметки">
+            <textarea
+              name="details"
+              defaultValue={item?.details}
+              placeholder={form.notes}
+              rows={3}
+              maxLength={2000}
+            />
+          </Field>
+        </details>
         {trip.members.length ? (
           <fieldset className="member-checks">
             <legend>Кто участвует</legend>
@@ -350,22 +445,13 @@ export function EventEditor({
                 {m.name}
               </label>
             ))}
+            <small className="member-checks-hint">
+              Если никого не отметить, событие общее для всех.
+            </small>
           </fieldset>
         ) : null}
-        <ZoneOptions />
         <FormError message={error} />
         <div className="form-actions">
-          {item ? (
-            <button
-              type="button"
-              className="button danger-quiet"
-              onClick={() => setConfirm(true)}
-              disabled={busy}
-            >
-              <Trash2 size={16} />
-              Удалить
-            </button>
-          ) : null}
           <button
             type="button"
             className="button secondary"
@@ -378,6 +464,19 @@ export function EventEditor({
             {busy ? "Сохраняем…" : "Сохранить событие"}
           </button>
         </div>
+        {item && !confirm ? (
+          <div className="form-danger">
+            <button
+              type="button"
+              className="button danger-quiet"
+              onClick={() => setConfirm(true)}
+              disabled={busy}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+              Удалить событие
+            </button>
+          </div>
+        ) : null}
         {confirm ? (
           <div className="confirm-inline" role="alert">
             <p>
@@ -419,10 +518,13 @@ export function MembersEditor({
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  function add(e: FormEvent) {
+  /** Adding someone saves the list at once, with any edits made so far. */
+  async function add(e: FormEvent) {
     e.preventDefault();
-    if (name.trim() && members.length < 50) {
-      setMembers([...members, { id: crypto.randomUUID(), name: name.trim() }]);
+    if (!name.trim() || members.length >= 50) return;
+    const next = [...members, { id: crypto.randomUUID(), name: name.trim() }];
+    if (await persist(next)) {
+      setMembers(next);
       setName("");
     }
   }
@@ -435,9 +537,13 @@ export function MembersEditor({
     );
   }
   async function save() {
+    if (await persist(members)) onClose();
+  }
+  /** Validates and stores the list; true when it was saved. */
+  async function persist(members: Trip["members"]): Promise<boolean> {
     if (members.some((m) => !m.name.trim())) {
       setError("Укажите имя каждого участника или уберите пустую строку.");
-      return;
+      return false;
     }
     const kept = new Set(members.map((m) => m.id));
     const withCosts = trip.members.find(
@@ -451,7 +557,7 @@ export function MembersEditor({
       setError(
         `${withCosts.name} есть в расходах поездки. Сначала измените или удалите эти расходы.`,
       );
-      return;
+      return false;
     }
     setBusy(true);
     setError("");
@@ -467,18 +573,20 @@ export function MembersEditor({
           })),
         }),
       );
-      onClose();
+      return true;
     } catch (e) {
       setError(messageOf(e));
+      return false;
+    } finally {
       setBusy(false);
     }
   }
   return (
     <Dialog title="Участники поездки" onClose={onClose} dirty={dirty}>
       <p className="muted">
-        Добавьте имена, чтобы отмечать участников событий. Имя можно исправить
-        прямо в списке — отметки в событиях сохранятся. Пригласить людей в общий
-        план можно через «Комнаты и приглашения».
+        Новый участник сохраняется сразу. Имя можно исправить прямо в списке —
+        отметки в событиях сохранятся. Пригласить людей в общий план можно через
+        «Комнаты и приглашения».
       </p>
       <div className="member-list">
         {members.map((member, index) => (
@@ -514,7 +622,10 @@ export function MembersEditor({
           maxLength={60}
           required
         />
-        <button className="button secondary" disabled={members.length >= 50}>
+        <button
+          className="button secondary"
+          disabled={busy || members.length >= 50}
+        >
           <Plus size={18} />
           Добавить
         </button>
@@ -522,7 +633,7 @@ export function MembersEditor({
       <FormError message={error} />
       <div className="form-actions">
         <button className="button primary" onClick={save} disabled={busy}>
-          {busy ? "Сохраняем…" : "Сохранить участников"}
+          {busy ? "Сохраняем…" : "Готово"}
         </button>
       </div>
     </Dialog>

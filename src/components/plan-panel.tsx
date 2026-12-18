@@ -1,15 +1,10 @@
 "use client";
 import type { ReactNode } from "react";
+import { Map as MapIcon } from "lucide-react";
 import type { StoredDocument, Trip, TripEvent } from "@/lib/model";
-import { AtlasDaySelect, type AtlasTab } from "./atlas-chrome";
+import { AtlasDayStrip } from "./atlas-chrome";
 import { Timeline } from "./timeline";
 import { TodayCard } from "./today-card";
-
-const SEGMENTS = [
-  { id: "plan", label: "План" },
-  { id: "tickets", label: "Билеты" },
-  { id: "stays", label: "Жильё" },
-] as const;
 
 /** The plan sheet over the map: Today card, day picker and day timeline. */
 export function PlanPanel({
@@ -17,13 +12,13 @@ export function PlanPanel({
   documents,
   days,
   date,
-  isToday,
+  today,
   expanded,
   filter,
   notice,
   onToggleExpanded,
   onDate,
-  onNavigate,
+  onShowMap,
   onEvent,
   onAddEvent,
   onDocuments,
@@ -34,7 +29,8 @@ export function PlanPanel({
   documents: StoredDocument[];
   days: string[];
   date: string;
-  isToday: boolean;
+  /** Today in the trip's time zone. */
+  today: string;
   expanded: boolean;
   filter: ReactNode;
   /** Shown above the Today card, e.g. the backup reminder. */
@@ -42,7 +38,8 @@ export function PlanPanel({
   /** Only over the map: the sheet can be pulled up to cover it. */
   onToggleExpanded?: () => void;
   onDate: (date: string) => void;
-  onNavigate: (tab: AtlasTab) => void;
+  /** Only in the list view: opens the map for the chosen day. */
+  onShowMap?: () => void;
   onEvent: (event: TripEvent) => void;
   onAddEvent: () => void;
   onDocuments: (eventId?: string) => void;
@@ -68,21 +65,18 @@ export function PlanPanel({
         onOpenDocument={onOpenDocument}
       />
       <div className="atlas-sheet-heading">
-        <h1>{isToday ? "Маршрут сегодня" : "Маршрут на день"}</h1>
-        <AtlasDaySelect days={days} date={date} onChange={onDate} />
-      </div>
-      <nav className="atlas-segments" aria-label="Бронирования поездки">
-        {SEGMENTS.map((item) => (
+        <h1>{date === today ? "Маршрут сегодня" : "Маршрут на день"}</h1>
+        {onShowMap ? (
           <button
-            key={item.id}
-            aria-current={item.id === "plan" ? "page" : undefined}
-            className={item.id === "plan" ? "active" : ""}
-            onClick={() => onNavigate(item.id)}
+            className="button secondary atlas-show-map"
+            onClick={onShowMap}
           >
-            {item.label}
+            <MapIcon size={17} aria-hidden="true" />
+            На карте
           </button>
-        ))}
-      </nav>
+        ) : null}
+      </div>
+      <AtlasDayStrip days={days} date={date} today={today} onChange={onDate} />
       {filter}
       <Timeline
         compact

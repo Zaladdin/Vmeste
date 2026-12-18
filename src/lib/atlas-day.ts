@@ -18,3 +18,15 @@ export function initialAtlasDay(trip: Trip, now = new Date()): string {
     ? today
     : trip.startDate;
 }
+
+/** "сегодня" or "завтра" for a plan day, relative to today in the trip's zone. */
+export function relativeDayLabel(
+  day: string,
+  today: string,
+): "сегодня" | "завтра" | undefined {
+  if (!today) return undefined;
+  if (day === today) return "сегодня";
+  const next = new Date(`${today}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return day === next.toISOString().slice(0, 10) ? "завтра" : undefined;
+}

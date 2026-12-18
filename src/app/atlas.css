@@ -278,51 +278,55 @@ select:focus-visible {
   line-height: 1.2;
   font-weight: 800;
 }
-.atlas-day-select {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  color: var(--muted);
-  max-width: 130px;
+.atlas-show-map {
   margin-left: auto;
-}
-.atlas-day-select select {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  color: var(--muted);
-  font-size: var(--text-md);
-  font-weight: 600;
   min-height: 44px;
-  width: 100%;
-  padding: 7px 21px 7px 0;
-  cursor: pointer;
+  gap: 6px;
+  padding-inline: 12px;
 }
-.atlas-day-select > svg {
-  position: absolute;
-  right: 0;
-  pointer-events: none;
-}
-.atlas-segments {
+.atlas-day-strip {
   display: flex;
-  height: 44px;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 0 -4px 12px;
+  padding: 2px 4px 4px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.atlas-day-strip::-webkit-scrollbar {
+  display: none;
+}
+.atlas-day-strip > button {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  min-width: 56px;
+  min-height: 64px;
+  padding: 6px 8px;
   border: 1px solid var(--line-strong);
-  background: var(--line);
-  border-radius: 13px;
-  padding: 2px;
-  margin-bottom: 10px;
-}
-.atlas-segments button {
-  flex: 1;
-  min-width: 0;
-  border-radius: 11px;
-  min-height: 36px;
-  font-size: var(--text-md);
-  font-weight: 600;
+  border-radius: 14px;
+  background: var(--surface);
   color: var(--ink);
+  scroll-snap-align: center;
 }
-.atlas-segments button.active {
+.atlas-day-strip span,
+.atlas-day-strip small {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.2;
+}
+.atlas-day-strip strong {
+  font-size: 19px;
+  line-height: 1.2;
+}
+.atlas-day-strip > button[aria-pressed="true"] {
   background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+.atlas-day-strip > button[aria-pressed="true"] span,
+.atlas-day-strip > button[aria-pressed="true"] small {
   color: var(--on-ink);
 }
 .atlas-panel-expanded {
@@ -491,6 +495,33 @@ select:focus-visible {
 .atlas-menu-list > button > svg {
   color: var(--muted);
 }
+.atlas-menu-list > .atlas-menu-group {
+  margin: 18px 2px 2px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.atlas-menu-list > .atlas-menu-group:first-child {
+  margin-top: 4px;
+}
+.copy-choices > button {
+  align-items: flex-start;
+}
+.copy-choices > button > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.copy-choices > button > span {
+  display: grid;
+  gap: 4px;
+}
+.copy-choices small {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
 .atlas-menu-count {
   margin-left: auto;
   background: var(--line);
@@ -608,9 +639,6 @@ select:focus-visible {
   }
   .atlas-sheet-heading h1 {
     font-size: 23px;
-  }
-  .atlas-day-select select {
-    font-size: var(--text-sm);
   }
   .atlas-bottom-nav > button {
     font-size: var(--text-xs);

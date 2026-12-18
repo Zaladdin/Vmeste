@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import {
   BedDouble,
   CalendarDays,
@@ -8,6 +9,7 @@ import {
   Ticket,
   Users,
 } from "lucide-react";
+import { relativeDayLabel } from "@/lib/atlas-day";
 import { formatDate, type Trip } from "@/lib/model";
 
 export type AtlasTab =
@@ -139,7 +141,9 @@ export function AtlasNavigation({
         onClick={onMore}
         aria-haspopup="dialog"
         className={
-          moreOpen || ["map", "documents", "places", "expenses"].includes(tab) ? "active" : ""
+          moreOpen || ["map", "documents", "places", "expenses"].includes(tab)
+            ? "active"
+            : ""
         }
       >
         <Ellipsis size={26} />
@@ -187,26 +191,48 @@ export function AtlasTravelers({
   );
 }
 
-export function AtlasDaySelect({
+/** Trip days as a row of chips, with today and tomorrow named. */
+export function AtlasDayStrip({
   days,
   date,
+  today,
   onChange,
 }: {
   days: string[];
   date: string;
+  /** Today in the trip's time zone, to name today and tomorrow. */
+  today: string;
   onChange: (date: string) => void;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    strip.current
+      ?.querySelector<HTMLElement>('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [date]);
   return (
-    <label className="atlas-day-select">
-      <span className="sr-only">День поездки</span>
-      <select value={date} onChange={(event) => onChange(event.target.value)}>
-        {days.map((day) => (
-          <option key={day} value={day}>
-            {formatDate(day, { day: "numeric", month: "long" })}
-          </option>
-        ))}
-      </select>
-      <ChevronDown size={14} aria-hidden="true" />
-    </label>
+    <div
+      className="atlas-day-strip"
+      ref={strip}
+      role="group"
+      aria-label="День поездки"
+    >
+      {days.map((day) => {
+        const relative = relativeDayLabel(day, today);
+        return (
+          <button
+            key={day}
+            type="button"
+            aria-pressed={day === date}
+            aria-label={`${formatDate(day, { weekday: "long", day: "numeric", month: "long" })}${relative ? `, ${relative}` : ""}`}
+            onClick={() => onChange(day)}
+          >
+            <span>{formatDate(day, { weekday: "short" })}</span>
+            <strong>{formatDate(day, { day: "numeric" })}</strong>
+            <small>{relative ?? formatDate(day, { month: "short" })}</small>
+          </button>
+        );
+      })}
+    </div>
   );
 }

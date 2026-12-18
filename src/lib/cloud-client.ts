@@ -114,7 +114,7 @@ export function cloudFailureMessage(message: string | null): string {
 }
 function unavailable() {
   return new Error(
-    "Не удалось связаться с облачной очередью. Проверьте подключение и настройки Supabase.",
+    "Не удалось связаться с сервисом распознавания. Проверьте интернет и повторите попытку.",
   );
 }
 async function account(userId: string) {

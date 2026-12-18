@@ -24,13 +24,15 @@ export function selfMember(trip: Trip, saved?: string): string | undefined {
  * those are treated as shared by everyone (e.g. a group dinner).
  */
 export function onlyMyEvents(trip: Trip, memberId: string): Trip {
-  return {
-    ...trip,
-    events: trip.events.filter(
-      (event) =>
-        event.memberIds.length === 0 || event.memberIds.includes(memberId),
-    ),
-  };
+  return { ...trip, events: eventsForMember(trip, memberId) };
+}
+
+/** A person's events: those they are marked in and the shared ones. */
+export function eventsForMember(trip: Trip, memberId: string): Trip["events"] {
+  return trip.events.filter(
+    (event) =>
+      event.memberIds.length === 0 || event.memberIds.includes(memberId),
+  );
 }
 
 /** Saved choices come from storage; anything malformed means "not chosen". */
@@ -42,5 +44,38 @@ export function parseSelfChoice(value: unknown): SelfChoice {
       ? { memberId }
       : {}),
     onlyMine: onlyMine === true,
+  };
+}
+
+/** Whether the person can be taken off this event without making it shared. */
+export function canLeaveEvent(event: Trip["events"][number], memberId: string) {
+  return !(event.memberIds.length === 1 && event.memberIds[0] === memberId);
+}
+
+/**
+ * Marks the person in exactly the chosen events among those that have
+ * participants. Shared events stay shared, and an event never loses its last
+ * person, which would quietly make it shared by everyone.
+ */
+export function setMemberEvents(
+  trip: Trip,
+  memberId: string,
+  chosen: string[],
+): Trip {
+  const wanted = new Set(chosen);
+  return {
+    ...trip,
+    events: trip.events.map((event) => {
+      if (!event.memberIds.length) return event;
+      const has = event.memberIds.includes(memberId);
+      if (wanted.has(event.id) && !has)
+        return { ...event, memberIds: [...event.memberIds, memberId] };
+      if (!wanted.has(event.id) && has && canLeaveEvent(event, memberId))
+        return {
+          ...event,
+          memberIds: event.memberIds.filter((id) => id !== memberId),
+        };
+      return event;
+    }),
   };
 }

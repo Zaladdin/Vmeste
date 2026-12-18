@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 
 import {
   ArrowRight,
@@ -22,9 +23,10 @@ import {
 } from "@/lib/model";
 import { documentPeople, matchingPersonIds } from "@/lib/document-people";
 import { routeOfTitle } from "@/lib/itinerary";
+import { eventsForMember } from "@/lib/my-events";
 import "./trip-sections.css";
 import { PeopleDiscovery } from "./people-discovery";
-import { CopyValue } from "./copy-value";
+import { MemberEventsDialog } from "./member-events-dialog";
 import { PeopleDuplicates } from "./people-duplicates";
 
 type SectionProps = {
@@ -403,15 +405,19 @@ export function People({
   onEvent,
   onDocuments,
   onPeopleApplied,
+  onSaveTrip,
 }: {
   trip: Trip;
   documents: StoredDocument[];
+  /** Saves the trip, e.g. after marking a person in events. */
+  onSaveTrip: (trip: Trip) => Promise<void>;
   onEditMembers: () => void;
   onOpenRooms: () => void;
   onEvent: (event: TripEvent) => void;
   onDocuments: (eventId?: string) => void;
   onPeopleApplied: (trip: Trip) => Promise<void>;
 }) {
+  const [assigning, setAssigning] = useState<string>();
   return (
     <section className="travel-section" aria-label="Люди в поездке">
       <SectionHeading
@@ -431,11 +437,7 @@ export function People({
       {trip.members.length ? (
         <div className="people-list">
           {trip.members.map((person) => {
-            const events = ordered(
-              trip.events.filter((event) =>
-                event.memberIds.includes(person.id),
-              ),
-            );
+            const events = ordered(eventsForMember(trip, person.id));
             const sources = documents.filter(
               (document) =>
                 document.people?.some(
@@ -468,10 +470,6 @@ export function People({
                     </p>
                   </div>
                 </div>
-                <details className="person-identity">
-                  <summary>ID участника</summary>
-                  <CopyValue label="ID участника" value={person.id} />
-                </details>
                 <div className="person-bookings">
                   {events.length ? (
                     events.map((event) => {
@@ -499,6 +497,16 @@ export function People({
                       События пока не назначены
                     </p>
                   )}
+                  {trip.events.length ? (
+                    <button
+                      type="button"
+                      className="person-assign"
+                      onClick={() => setAssigning(person.id)}
+                    >
+                      <Plus size={17} aria-hidden="true" />
+                      <span>Добавить в события…</span>
+                    </button>
+                  ) : null}
                 </div>
                 {sources.length ? (
                   <div className="person-sources">
@@ -541,6 +549,14 @@ export function People({
           </button>
         </div>
       )}
+      {assigning ? (
+        <MemberEventsDialog
+          trip={trip}
+          memberId={assigning}
+          onSave={onSaveTrip}
+          onClose={() => setAssigning(undefined)}
+        />
+      ) : null}
       {documents.length ? (
         <details className="people-document-tools">
           <summary>Найти людей в документах</summary>

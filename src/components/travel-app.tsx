@@ -20,7 +20,8 @@ import { Places } from "./timeline";
 import { Documents } from "./documents";
 import { useCloudRecognition } from "./use-cloud-recognition";
 import { Tickets, Accommodation, People } from "./trip-sections";
-import { createBackup, restoreBackup } from "@/lib/backup";
+import { copyFileKind, createBackup, restoreBackup } from "@/lib/backup";
+import { countOf } from "@/lib/plural";
 import { AppAccess } from "./app-access";
 import { useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
@@ -34,6 +35,7 @@ import { BackupReminder } from "./backup-reminder";
 import { useBackupReminder } from "./use-backup-reminder";
 import {
   AboutDialog,
+  SaveCopyDialog,
   AccountMenu,
   DeleteTripDialog,
   EmptyTrips,
@@ -64,6 +66,7 @@ type Editor =
   | { type: "about" }
   | { type: "account" }
   | { type: "more" }
+  | { type: "save-copy" }
   | null;
 const errorText = (error: unknown) =>
   error instanceof Error
@@ -116,8 +119,7 @@ function TravelWorkspace() {
   const [groupOpen, setGroupOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const offlineReady = useOfflineShell();
-  const importInput = useRef<HTMLInputElement>(null);
-  const backupInput = useRef<HTMLInputElement>(null);
+  const copyInput = useRef<HTMLInputElement>(null);
   const mutation = useRef(false);
   const activeIdRef = useRef("");
   const recognitionCount = useRef(0);
@@ -286,7 +288,7 @@ function TravelWorkspace() {
         new Blob([exportTrip(trip)], { type: "application/json" }),
         `vmeste-${trip.startDate}.json`,
       );
-      setToast("План экспортирован. Прикреплённые файлы в экспорт не входят.");
+      setToast("План сохранён в файл. Документы в него не входят.");
     } catch (e) {
       setError(errorText(e));
     }
@@ -303,7 +305,7 @@ function TravelWorkspace() {
         `vmeste-${shown.startDate}.ics`,
       );
       setToast(
-        `Файл календаря готов: ${shown.events.length} событий с напоминаниями. Откройте его, чтобы добавить в календарь.`,
+        `Файл календаря готов: ${countOf(shown.events.length, { one: "событие", few: "события", many: "событий" })} с напоминаниями. Откройте его, чтобы добавить в календарь.`,
       );
     } catch (e) {
       setError(errorText(e));
@@ -317,10 +319,11 @@ function TravelWorkspace() {
       const next = importTrip(await file.text());
       await commit(next);
       selectTrip(next);
+      setToast("План открыт отдельной поездкой.");
     } catch (e) {
       setError(errorText(e));
     } finally {
-      if (importInput.current) importInput.current.value = "";
+      if (copyInput.current) copyInput.current.value = "";
     }
   }
   async function downloadBackup() {
@@ -332,7 +335,7 @@ function TravelWorkspace() {
         await createBackup(trip.id, storage),
         `vmeste-backup-${trip.startDate}.json`,
       );
-      setToast("Резервная копия с оригиналами документов сохранена.");
+      setToast("Копия поездки с документами сохранена.");
       reminder.recordBackup(trip.revision ?? 0);
     } catch (e) {
       setError(errorText(e));
@@ -359,7 +362,18 @@ function TravelWorkspace() {
     } finally {
       mutation.current = false;
       setBusy(false);
-      if (backupInput.current) backupInput.current.value = "";
+      if (copyInput.current) copyInput.current.value = "";
+    }
+  }
+  /** One entry point for both kinds of saved copy: the file says which it is. */
+  async function openCopy(file?: File) {
+    if (!file) return;
+    try {
+      if ((await copyFileKind(file)) === "backup") await uploadBackup(file);
+      else await uploadPlan(file);
+    } catch (e) {
+      setError(errorText(e));
+      if (copyInput.current) copyInput.current.value = "";
     }
   }
   async function deleteTrip() {
@@ -516,18 +530,11 @@ function TravelWorkspace() {
         className={`atlas-main ${panelExpanded ? "atlas-panel-expanded" : ""}`}
       >
         <input
-          ref={importInput}
+          ref={copyInput}
           type="file"
           accept=".json,application/json"
           hidden
-          onChange={(event) => void uploadPlan(event.target.files?.[0])}
-        />
-        <input
-          ref={backupInput}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={(event) => void uploadBackup(event.target.files?.[0])}
+          onChange={(event) => void openCopy(event.target.files?.[0])}
         />
         {error ? (
           <div className="global-error" role="alert">
@@ -560,7 +567,7 @@ function TravelWorkspace() {
                 documents={documents}
                 days={days}
                 date={selectedDate}
-                isToday={selectedDate === today}
+                today={today}
                 expanded={panelExpanded}
                 filter={mineFilter}
                 notice={
@@ -579,7 +586,7 @@ function TravelWorkspace() {
                     : undefined
                 }
                 onDate={setDate}
-                onNavigate={navigate}
+                onShowMap={mapMode ? undefined : () => navigate("map")}
                 onEvent={editEvent}
                 onAddEvent={() => setEditor({ type: "event" })}
                 onDocuments={showDocuments}
@@ -619,6 +626,9 @@ function TravelWorkspace() {
                 onPeopleApplied={async () => {
                   setTrips(sortTrips(await loadTrips()));
                   await refreshDocuments();
+                }}
+                onSaveTrip={async (next) => {
+                  await commit(next);
                 }}
                 onEditMembers={() => setEditor({ type: "members" })}
                 onOpenRooms={openRooms}
@@ -668,8 +678,7 @@ function TravelWorkspace() {
             failed={Boolean(error)}
             busy={busy}
             onCreate={() => setEditor({ type: "trip" })}
-            onImportPlan={() => pickFile(importInput.current)}
-            onRestoreBackup={() => pickFile(backupInput.current)}
+            onOpenCopy={() => pickFile(copyInput.current)}
           />
         )}
       </main>
@@ -787,22 +796,13 @@ function TravelWorkspace() {
             setEditor(null);
             setGroupOpen(true);
           }}
-          onExportPlan={() => {
-            setEditor(null);
-            download();
-          }}
+          onSaveCopy={() => setEditor({ type: "save-copy" })}
           onExportCalendar={() => {
             setEditor(null);
             downloadCalendar();
           }}
-          onBackup={() => {
-            setEditor(null);
-            void downloadBackup();
-          }}
-          onImportPlan={() => pickFile(importInput.current)}
-          onRestoreBackup={() => pickFile(backupInput.current)}
+          onOpenCopy={() => pickFile(copyInput.current)}
           onAbout={() => setEditor({ type: "about" })}
-          onDeleteTrip={() => setEditor({ type: "delete" })}
         />
       ) : null}
       {editor?.type === "trip" ? (
@@ -813,6 +813,9 @@ function TravelWorkspace() {
               : undefined
           }
           onClose={() => setEditor(null)}
+          onDelete={
+            editor.item ? () => setEditor({ type: "delete" }) : undefined
+          }
           onSave={async (next) => {
             await commit(next);
             selectTrip(next);
@@ -846,7 +849,21 @@ function TravelWorkspace() {
       ) : editor?.type === "about" ? (
         <AboutDialog
           offlineReady={offlineReady}
+          syncText={syncStatusText(sync)}
           onClose={() => setEditor(null)}
+        />
+      ) : editor?.type === "save-copy" && trip ? (
+        <SaveCopyDialog
+          busy={busy}
+          onClose={() => setEditor(null)}
+          onFullCopy={() => {
+            setEditor(null);
+            void downloadBackup();
+          }}
+          onPlanOnly={() => {
+            setEditor(null);
+            download();
+          }}
         />
       ) : null}
     </div>

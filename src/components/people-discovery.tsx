@@ -11,6 +11,7 @@ import {
 } from "@/lib/people-discovery";
 import { useAccountStorage } from "./account-storage";
 import type { Trip, StoredDocument } from "@/lib/model";
+import { countOf } from "@/lib/plural";
 
 export function PeopleDiscovery({
   trip,
@@ -80,7 +81,7 @@ export function PeopleDiscovery({
       setProgress("");
       setNotice(
         unread
-          ? `Не удалось извлечь имена из ${unread} документов. В сканах без текстового слоя имена можно добавить вручную.`
+          ? `Не удалось прочитать имена в ${countOf(unread, { one: "документе", few: "документах", many: "документах" })}. Если это скан или фото, добавьте людей вручную.`
           : "",
       );
     })().catch(() => {
@@ -148,8 +149,8 @@ export function PeopleDiscovery({
         <div>
           <h3>Люди из документов</h3>
           <p>
-            Проверяем сохранённые файлы на устройстве — без Codex и расхода
-            кредитов.
+            Ищем имена в сохранённых файлах прямо на устройстве — бесплатно, без
+            отправки в интернет.
           </p>
         </div>
       </div>

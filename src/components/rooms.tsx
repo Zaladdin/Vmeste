@@ -45,6 +45,7 @@ import {
 } from "./room-admin";
 import { RoomConfirmation } from "./room-confirmation";
 import "./rooms.css";
+import { zoneCity } from "@/lib/time-zones";
 
 const SEEN_KEY = "vmeste-room-seen";
 /** Room revisions this browser has already shown, to badge updated rooms. */
@@ -788,13 +789,13 @@ export function RoomsHub({
                   <article key={event.id}>
                     <small>
                       {eventKinds[event.kind]} · {formatDate(event.date)} ·{" "}
-                      {event.time} ({event.timeZone})
+                      {event.time} ({zoneCity(event.timeZone)})
                     </small>
                     <h4>{event.title}</h4>
                     {event.endLocal ? (
                       <p>
                         Окончание: {event.endLocal.replace("T", " ")} (
-                        {event.endTimeZone})
+                        {event.endTimeZone && zoneCity(event.endTimeZone)})
                       </p>
                     ) : null}
                     {event.location ? <p>{event.location}</p> : null}

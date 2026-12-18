@@ -87,8 +87,8 @@ export function AppAccess({ children }: { children: ReactNode }) {
       <AccountStorageProvider key={access.userId} userId={access.userId}>
         {offline ? (
           <p className="app-access-offline" role="status">
-            <WifiOff size={16} aria-hidden="true" /> Нет связи — открыты данные
-            этого устройства
+            <WifiOff size={14} aria-hidden="true" /> Нет связи — данные с этого
+            устройства
           </p>
         ) : null}
         {children}

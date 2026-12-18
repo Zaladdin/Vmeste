@@ -541,15 +541,6 @@ p {
   padding-top: 7px;
   white-space: nowrap;
 }
-.event-time > span {
-  display: block;
-  font-size: var(--text-xs);
-  color: var(--muted);
-  margin-top: 5px;
-  max-width: 51px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .timeline-dot {
   width: 8px;
   height: 8px;
@@ -1637,10 +1628,6 @@ p {
     font-size: var(--text-xs);
     padding-top: 6px;
   }
-  .event-time > span {
-    font-size: 8px;
-    max-width: 41px;
-  }
   .timeline-dot {
     width: 7px;
     height: 7px;
@@ -2656,4 +2643,30 @@ select:focus-visible {
 }
 .account-toolbar > button {
   flex-shrink: 0;
+}
+
+/* Small controls keep their look but get a 44px touch area on phones. */
+@media (pointer: coarse) {
+  .icon-button,
+  .document-row > .button,
+  .place-row > .button,
+  .confirm-inline .button,
+  .document-recognition-actions .button,
+  .mine-chip,
+  .documents-categories button,
+  .atlas-day-strip button {
+    position: relative;
+  }
+  .icon-button::after,
+  .document-row > .button::after,
+  .place-row > .button::after,
+  .confirm-inline .button::after,
+  .document-recognition-actions .button::after,
+  .mine-chip::after,
+  .documents-categories button::after,
+  .atlas-day-strip button::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
 }

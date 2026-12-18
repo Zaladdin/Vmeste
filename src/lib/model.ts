@@ -5,7 +5,7 @@ import { expenseSchema } from "./expenses";
 
 export const eventKinds = {
   flight: "Перелёт",
-  stay: "Проживание",
+  stay: "Жильё",
   transport: "Переезд",
   activity: "Место и прогулка",
 } as const;

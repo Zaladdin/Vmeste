@@ -15,12 +15,13 @@ import type {
   CityPlace,
   PersonRef,
 } from "@/lib/city-overview";
+import { zoneCity } from "@/lib/time-zones";
 
 const names = (people: PersonRef[]) =>
   people.length ? people.map((p) => p.name).join(", ") : "Участники не указаны";
 
 const zoneNote = (zone?: string) =>
-  zone ? <small className="city-zone">{zone}</small> : null;
+  zone ? <small className="city-zone">{zoneCity(zone)}</small> : null;
 
 function Section({
   icon,
@@ -173,7 +174,7 @@ export function CityDayView({
         icon={<BedDouble size={18} aria-hidden />}
         title="Где живут"
         count={day.stays.length}
-        empty="Проживание на этот день не найдено."
+        empty="Жильё на этот день не найдено."
       >
         {day.stays.map((place) => (
           <PlaceItem

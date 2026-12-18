@@ -356,14 +356,17 @@ export function AtlasMap({
           candidates: new Map(candidates),
         });
       }
-      if (!controller.signal.aborted)
-        setSearch({
-          key,
-          busy: false,
-          attempted: true,
-          error: "",
-          candidates: new Map(candidates),
-        });
+      if (controller.signal.aborted) return;
+      setSearch({
+        key,
+        busy: false,
+        attempted: true,
+        error: "",
+        candidates: new Map(candidates),
+      });
+      const found = [...candidates.values()];
+      if (found.length && found.every((results) => results.length === 1))
+        setPanelOpen(false);
     } catch (error: unknown) {
       if (!controller.signal.aborted)
         setSearch({

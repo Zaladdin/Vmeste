@@ -89,6 +89,6 @@ describe("CityDayView", () => {
     expect(html).toContain("из Баку");
     expect(html).toContain("John Smith");
     expect(html).toContain("Pera Palace");
-    expect(html).toContain("Europe/Istanbul");
+    expect(html).toContain(">Стамбул</small>");
   });
 });

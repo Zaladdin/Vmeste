@@ -28,6 +28,7 @@ import "./trip-sections.css";
 import { PeopleDiscovery } from "./people-discovery";
 import { MemberEventsDialog } from "./member-events-dialog";
 import { PeopleDuplicates } from "./people-duplicates";
+import { zoneCity } from "@/lib/time-zones";
 
 type SectionProps = {
   trip: Trip;
@@ -69,15 +70,17 @@ function SectionHeading({
 }: {
   title: string;
   action: string;
-  onAdd: () => void;
+  onAdd?: () => void;
 }) {
   return (
     <div className="travel-section-heading">
       <h2>{title}</h2>
-      <button className="button secondary" onClick={onAdd}>
-        <Plus size={19} />
-        {action}
-      </button>
+      {onAdd ? (
+        <button className="button secondary" onClick={onAdd}>
+          <Plus size={19} />
+          {action}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -161,7 +164,7 @@ function EmptyBookings({
       <p>
         {kind === "tickets"
           ? "Добавьте перелёт или переезд вручную либо загрузите билет."
-          : "Добавьте проживание или загрузите подтверждение бронирования."}
+          : "Добавьте жильё вручную либо загрузите бронь."}
       </p>
       <div className="travel-empty-actions">
         <button className="button primary" onClick={onDocuments}>
@@ -191,7 +194,11 @@ export function Tickets({
   );
   return (
     <section className="travel-section" aria-label="Билеты поездки">
-      <SectionHeading title="Билеты" action="Добавить билет" onAdd={onAdd} />
+      <SectionHeading
+        title="Билеты"
+        action="Добавить билет"
+        onAdd={events.length ? onAdd : undefined}
+      />
       {events.length ? (
         <div className="booking-list">
           {events.map((event) => {
@@ -235,7 +242,7 @@ export function Tickets({
                           year: "numeric",
                         })}
                       </span>
-                      <small>{event.timeZone}</small>
+                      <small>{zoneCity(event.timeZone)}</small>
                     </div>
                     <div className="ticket-path" aria-hidden="true">
                       <span />
@@ -261,7 +268,9 @@ export function Tickets({
                               year: "numeric",
                             })}
                           </span>
-                          <small>{event.endTimeZone}</small>
+                          <small>
+                            {event.endTimeZone && zoneCity(event.endTimeZone)}
+                          </small>
                         </>
                       ) : (
                         <span className="ticket-time-unknown">
@@ -301,11 +310,11 @@ export function Accommodation({
 }: SectionProps) {
   const events = ordered(trip.events.filter((event) => event.kind === "stay"));
   return (
-    <section className="travel-section" aria-label="Проживание в поездке">
+    <section className="travel-section" aria-label="Жильё в поездке">
       <SectionHeading
-        title="Проживание"
-        action="Добавить проживание"
-        onAdd={onAdd}
+        title="Жильё"
+        action="Добавить жильё"
+        onAdd={events.length ? onAdd : undefined}
       />
       {events.length ? (
         <div className="booking-list">
@@ -339,7 +348,7 @@ export function Accommodation({
                       })}
                     </strong>
                     <time dateTime={`${event.date}T${event.time}`}>
-                      {event.time} <small>· {event.timeZone}</small>
+                      {event.time} <small>· {zoneCity(event.timeZone)}</small>
                     </time>
                   </div>
                   <ArrowRight size={20} aria-hidden="true" />
@@ -356,7 +365,9 @@ export function Accommodation({
                         </strong>
                         <time dateTime={event.endLocal}>
                           {event.endLocal.slice(11)}{" "}
-                          <small>· {event.endTimeZone}</small>
+                          <small>
+                            · {event.endTimeZone && zoneCity(event.endTimeZone)}
+                          </small>
                         </time>
                       </>
                     ) : (

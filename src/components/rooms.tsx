@@ -18,7 +18,6 @@ import {
   readRoom,
   createRoom,
   joinRoom,
-  publishRoom,
   linkRoomPerson,
   rotateRoomInvite,
   leaveRoom,
@@ -26,7 +25,6 @@ import {
   deleteRoom,
   setRoomDisplayName,
   roomAccessLost,
-  samePlan,
   type RoomSummary,
   type TripRoom,
   canManageRoom,
@@ -35,6 +33,21 @@ import {
 } from "@/lib/room-client";
 import { Dialog } from "./dialog";
 import { CopyValue } from "./copy-value";
+import { InviteLink } from "./invite-link";
+import {
+  findTripRoom,
+  forgetInvite,
+  inviteCodeFrom,
+  rememberInvite,
+} from "@/lib/room-invite";
+import { replaceShared } from "@/lib/plan-updates";
+import {
+  planPublished,
+  publishedFromHere,
+  rememberPublished,
+  sharedPlan,
+} from "@/lib/shared-plan";
+import type { RoomLinks } from "./invite-dialog";
 import { ClaimRequests, SelfClaim } from "./room-claims";
 import {
   MemberRole,
@@ -82,6 +95,7 @@ export function RoomsHub({
   open,
   onToggle,
   onSaveCopy,
+  links: tripLinks,
 }: {
   userId: string;
   trip?: Trip;
@@ -89,6 +103,7 @@ export function RoomsHub({
   onToggle: (open: boolean) => void;
   /** Save the shared plan as (or into) this account's own trip. */
   onSaveCopy?: (room: TripRoom) => Promise<string>;
+  links: RoomLinks;
 }) {
   const [available, setAvailable] = useState<boolean | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
@@ -106,6 +121,7 @@ export function RoomsHub({
   const [seen, setSeen] = useState<Record<string, number>>({});
   const [confirmation, setConfirmation] = useState<
     | { kind: "delete"; roomId: string }
+    | { kind: "overwrite"; roomId: string }
     | { kind: "remove"; roomId: string; userId: string }
     | null
   >(null);
@@ -113,6 +129,25 @@ export function RoomsHub({
   const alive = useRef(false);
   const operation = useRef(0);
   const roomId = room?.id;
+  const tripId = trip?.id;
+  /** Rooms linked with the open trip, also after it came back from trash. */
+  const [tripRooms, setTripRooms] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    setTripRooms([]);
+    if (tripId)
+      tripLinks.getTripRooms(tripId).then(
+        (ids) => {
+          if (active) setTripRooms(ids);
+        },
+        () => {
+          /* Then only the trip's own id is compared. */
+        },
+      );
+    return () => {
+      active = false;
+    };
+  }, [tripId, roomId, tripLinks]);
 
   useEffect(() => {
     alive.current = true;
@@ -254,9 +289,28 @@ export function RoomsHub({
   const manager = room ? canManageRoom(room, userId) : false;
   const me = room?.members.find((member) => member.user_id === userId);
   const nameDraft = myName ?? me?.display_name ?? "";
-  const unpublished = Boolean(
-    owner && room && trip?.id === room.trip.id && !samePlan(trip, room.trip),
-  );
+  const ownTrip =
+    owner &&
+    room &&
+    trip &&
+    (trip.id === room.trip.id || tripRooms.includes(room.id))
+      ? trip
+      : null;
+  const unpublished = Boolean(ownTrip && room && !planPublished(ownTrip, room));
+  async function openTripRoom(shared: Trip) {
+    // One trip, one room: a second one would split the group.
+    const existing = await findTripRoom(
+      userId,
+      shared.id,
+      await tripLinks.getTripRooms(shared.id),
+    );
+    if (existing) return { room: existing, invite_code: null };
+    const created = await createRoom(userId, sharedPlan(shared));
+    rememberInvite(userId, created.room.id, created.invite_code);
+    await tripLinks.setRoomCopy(created.room.id, shared.id);
+    await rememberPublished(userId, created.room);
+    return created;
+  }
   function memberLabel(member: TripRoom["members"][number]) {
     const person = room?.trip.members.find(
       (item) =>
@@ -274,6 +328,13 @@ export function RoomsHub({
       showRoom(value);
       setNotice(message);
     });
+  }
+  const publishOwn = (own: Trip, shown: TripRoom) =>
+    void run(() => replaceShared(userId, own, shown), showRoom);
+  /** The room may hold a newer plan from another device: ask before replacing. */
+  async function askToPublish(own: Trip, shown: TripRoom) {
+    if (await publishedFromHere(userId, shown)) publishOwn(own, shown);
+    else setConfirmation({ kind: "overwrite", roomId: shown.id });
   }
   function cancelConfirmation() {
     setConfirmation(null);
@@ -299,8 +360,8 @@ export function RoomsHub({
       </summary>
       <div className="rooms-content">
         <p>
-          Личные поездки доступны только вам. В комнате участники видят
-          опубликованный общий план; изменения публикует организатор.
+          Личные поездки доступны только вам. В комнате участники видят общий
+          план: изменения организатора приходят им сами.
         </p>
         {available === null ? (
           <p role="status">Проверяем комнаты…</p>
@@ -326,7 +387,10 @@ export function RoomsHub({
                 event.preventDefault();
                 void run(
                   async () => {
-                    const joined = await joinRoom(userId, joinCode);
+                    const joined = await joinRoom(
+                      userId,
+                      inviteCodeFrom(joinCode) ?? joinCode,
+                    );
                     if (!joinName.trim()) return { room: joined, note: "" };
                     try {
                       return {
@@ -351,13 +415,13 @@ export function RoomsHub({
               }}
             >
               <label>
-                Код комнаты
+                Ссылка-приглашение или код
                 <input
                   value={joinCode}
                   onChange={(event) => setJoinCode(event.target.value)}
-                  maxLength={80}
+                  maxLength={1000}
                   required
-                  placeholder="Вставьте код от организатора"
+                  placeholder="Вставьте ссылку от организатора"
                   autoComplete="off"
                   disabled={busy}
                 />
@@ -388,10 +452,11 @@ export function RoomsHub({
                   disabled={busy}
                   onClick={() =>
                     void run(
-                      () => createRoom(userId, trip),
+                      () => openTripRoom(trip),
                       (value) => {
                         showRoom(value.room);
-                        setInvite(value.invite_code);
+                        if (value.invite_code) setInvite(value.invite_code);
+                        else setNotice("У этой поездки уже есть комната.");
                       },
                     )
                   }
@@ -407,7 +472,7 @@ export function RoomsHub({
             ) : (
               <p className="muted">
                 Чтобы создать свою комнату, сначала добавьте поездку. В чужую
-                комнату можно войти сразу по коду.
+                комнату можно войти сразу по ссылке.
               </p>
             )}
             <div className="room-list">
@@ -427,7 +492,8 @@ export function RoomsHub({
                       {item.owner_id === userId
                         ? "Вы — организатор"
                         : "Участник комнаты"}
-                      {seen[item.id] !== undefined &&
+                      {item.owner_id !== userId &&
+                      seen[item.id] !== undefined &&
                       item.revision > seen[item.id]
                         ? " · план обновлён"
                         : ""}
@@ -474,7 +540,7 @@ export function RoomsHub({
             </p>
             <CopyValue label="ID комнаты" value={room.id} />
             <p className="muted">
-              Для входа нужен код приглашения. Сам ID комнаты доступ не
+              Для входа нужна ссылка-приглашение. Сам ID комнаты доступ не
               открывает.
             </p>
             <div className="room-actions">
@@ -504,19 +570,24 @@ export function RoomsHub({
                       (value) => {
                         showRoom(value.room);
                         setInvite(value.invite_code);
+                        rememberInvite(
+                          userId,
+                          value.room.id,
+                          value.invite_code,
+                        );
                         setNotice(
-                          "Новый код готов. Прежний код больше не действует.",
+                          "Новая ссылка готова. Прежняя больше не действует.",
                         );
                       },
                     )
                   }
                 >
-                  Новый код приглашения
+                  Новая ссылка-приглашение
                 </button>
               ) : null}
               {owner ? (
                 <>
-                  {trip?.id === room.trip.id ? (
+                  {ownTrip ? (
                     <button
                       className={`button ${unpublished ? "primary" : "secondary"}`}
                       disabled={busy || !unpublished}
@@ -525,13 +596,10 @@ export function RoomsHub({
                           ? undefined
                           : "Общий план совпадает с вашей поездкой."
                       }
-                      onClick={() =>
-                        void run(
-                          () =>
-                            publishRoom(userId, room.id, trip, room.revision),
-                          showRoom,
-                        )
-                      }
+                      onClick={(event) => {
+                        confirmationTrigger.current = event.currentTarget;
+                        void askToPublish(ownTrip, room);
+                      }}
                     >
                       {unpublished
                         ? "Опубликовать изменения поездки"
@@ -553,7 +621,7 @@ export function RoomsHub({
                       }
                     >
                       <Download size={16} />
-                      Сохранить план к себе
+                      Сохранить или обновить у себя
                     </button>
                   ) : null}
                   <button
@@ -576,8 +644,24 @@ export function RoomsHub({
             </div>
             {unpublished ? (
               <p className="room-warning" role="status">
-                В вашей поездке есть изменения, которых участники ещё не видят.
+                План у участников отличается от поездки на этом устройстве.
               </p>
+            ) : null}
+            {ownTrip &&
+            unpublished &&
+            confirmation?.kind === "overwrite" &&
+            confirmation.roomId === room.id ? (
+              <RoomConfirmation
+                title="Заменить общий план?"
+                description="Возможно, его обновили с другого вашего устройства. Участники увидят поездку с этого устройства вместо опубликованной."
+                confirmLabel="Да, заменить"
+                busy={busy}
+                onCancel={cancelConfirmation}
+                onConfirm={() => {
+                  setConfirmation(null);
+                  publishOwn(ownTrip, room);
+                }}
+              />
             ) : null}
             <form
               className="room-name"
@@ -611,11 +695,11 @@ export function RoomsHub({
             </form>
             {invite ? (
               <div className="room-invite">
-                <CopyValue label="Код приглашения" value={invite} />
+                <InviteLink code={invite} title={room.trip.title} />
                 <p>
-                  Отправьте этот код друзьям. Они войдут в свой аккаунт и
-                  вставят его в разделе «Комнаты поездок». Сохраните код сейчас;
-                  после закрытия его можно будет только заменить новым.
+                  Отправьте ссылку друзьям: после входа они сразу попадут в
+                  общий план. Снова открыть её можно кнопкой «Пригласить
+                  друзей».
                 </p>
               </div>
             ) : null}
@@ -751,7 +835,7 @@ export function RoomsHub({
                       confirmation.userId === member.user_id ? (
                         <RoomConfirmation
                           title="Удалить участника из комнаты?"
-                          description="Его привязка будет снята, а прежний код приглашения перестанет действовать."
+                          description="Его привязка будет снята, а прежняя ссылка-приглашение перестанет действовать."
                           confirmLabel="Да, удалить участника"
                           busy={busy}
                           onCancel={cancelConfirmation}
@@ -763,7 +847,12 @@ export function RoomsHub({
                                   room.id,
                                   member.user_id,
                                 ),
-                              showRoom,
+                              (value) => {
+                                // The server replaced the invite as well.
+                                forgetInvite(userId, value.id);
+                                setInvite("");
+                                showRoom(value);
+                              },
                             )
                           }
                         />
@@ -846,7 +935,7 @@ export function RoomsHub({
                 confirmation.roomId === room.id ? (
                   <RoomConfirmation
                     title="Удалить комнату для всех участников?"
-                    description="Личная поездка и документы сохранятся. Доступ участников к общей комнате будет закрыт."
+                    description="Личная поездка и документы сохранятся. Доступ участников к общей комнате будет закрыт, а общие расходы удалятся с сервера."
                     confirmLabel="Да, удалить комнату"
                     busy={busy}
                     onCancel={cancelConfirmation}
@@ -855,6 +944,7 @@ export function RoomsHub({
                         async () => {
                           await removeAllRoomFiles(userId, room);
                           await deleteRoom(userId, room.id);
+                          forgetInvite(userId, room.id);
                         },
                         () => {
                           closeRoom();

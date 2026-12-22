@@ -1,0 +1,91 @@
+.expenses-section {
+  display: grid;
+  gap: 14px;
+}
+.expenses-section > .travel-section-heading {
+  margin-bottom: 0;
+}
+.expenses-section > * {
+  min-width: 0;
+}
+.expenses-section > .button,
+.expenses-own > .button {
+  justify-self: start;
+}
+.expenses-transfers li .button {
+  min-height: 44px;
+  padding: 6px 12px;
+}
+.expenses-own {
+  display: grid;
+  gap: 14px;
+}
+.expenses-own > h3 {
+  margin-top: 10px;
+  font-size: var(--text-lg);
+}
+.expenses-own .expenses-summary,
+.expenses-section > .expenses-summary {
+  margin: 0;
+}
+.expense-readonly {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.expense-problem {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--warning-line);
+  border-radius: 14px;
+  background: var(--warning-soft);
+  font-size: var(--text-md);
+}
+.expense-problem > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.expense-problem .button,
+.expense-problem .text-button {
+  min-height: 44px;
+}
+.expense-sharing {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: var(--text-md);
+}
+.expense-sharing input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+}
+.expense-sharing small {
+  display: block;
+  color: var(--muted);
+}
+.expenses-me {
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-md);
+}
+.expenses-me select {
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+}

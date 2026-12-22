@@ -23,6 +23,7 @@ import {
   linkedEventIds,
 } from "@/lib/model";
 import { useAccountStorage } from "./account-storage";
+import { DOCUMENT_ACCEPT } from "@/lib/attach-documents";
 import { fileFingerprint, recognizeFile } from "@/lib/recognition-client";
 import { type BookingDraft, type ImportOptions } from "@/lib/recognition";
 import { RecognitionReview } from "./recognition-review";
@@ -53,6 +54,7 @@ import {
 } from "@/lib/recognition-readiness";
 
 const MINUTE_MS = 60_000;
+const INCOMING_RETRY_MS = 500;
 
 function cloudPending(document: StoredDocument) {
   return Boolean(
@@ -82,6 +84,8 @@ export function Documents({
   trip,
   documents,
   eventId,
+  incoming,
+  onIncomingTaken,
   onRefresh,
   onImported,
   onProcessing,
@@ -96,6 +100,9 @@ export function Documents({
   trip: Trip;
   documents: StoredDocument[];
   eventId?: string;
+  /** Files picked in the "Add" menu: upload them as if picked here. */
+  incoming?: File[];
+  onIncomingTaken: (files: File[]) => void;
   onRefresh: () => Promise<void>;
   onImported: (trip: Trip) => void;
   onProcessing: (processing: boolean) => void;
@@ -122,6 +129,7 @@ export function Documents({
     updateCloudRecognition,
   } = useAccountStorage();
   const input = useRef<HTMLInputElement>(null);
+  const progress = useRef<HTMLSpanElement>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<DocumentFilter>({
     query: "",
@@ -137,8 +145,9 @@ export function Documents({
   const setBusy = setWorking;
   const [link, setLink] = useState(eventId ?? "");
   const [confirm, setConfirm] = useState<string | null>(null);
+  // This event is in the plan already: its file must not add it once more.
   const [autoRecognize, setAutoRecognize] = useState(
-    !STATIC_HOSTING || CLOUD_CONFIGURED,
+    !eventId && (!STATIC_HOSTING || CLOUD_CONFIGURED),
   );
   const [phase, setPhase] = useState("");
   /** `manual`: the saved document this message offers to fill in by hand. */
@@ -212,6 +221,24 @@ export function Documents({
       if (input.current) input.current.value = "";
     }
   }
+  useEffect(() => {
+    // Until the account is known a file would miss its private queue.
+    if (!incoming || cloud.loading) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      // Another document action is running: these files wait for it.
+      if (operation.current) {
+        timer = setTimeout(start, INCOMING_RETRY_MS);
+        return;
+      }
+      onIncomingTaken(incoming);
+      void upload(incoming);
+      // The files are chosen: show what happens to them, not the picker.
+      progress.current?.scrollIntoView({ block: "center" });
+    };
+    start();
+    return () => clearTimeout(timer);
+  }, [incoming, cloud.loading]);
   async function uploadOne(file: File) {
     {
       validateDocument(file);
@@ -255,9 +282,11 @@ export function Documents({
         setNotice(
           saved.duplicate
             ? "Этот документ уже есть в поездке."
-            : STATIC_HOSTING
-              ? "Документ сохранён на этом устройстве. Добавьте событие в план вручную."
-              : "Документ сохранён. Распознать его можно позже.",
+            : link
+              ? "Файл прикреплён к событию."
+              : STATIC_HOSTING
+                ? "Документ сохранён на этом устройстве. Добавьте событие в план вручную."
+                : "Документ сохранён. Распознать его можно позже.",
         );
     }
   }
@@ -587,7 +616,7 @@ export function Documents({
         <input
           ref={input}
           type="file"
-          accept="application/pdf,image/jpeg,image/png,image/webp"
+          accept={DOCUMENT_ACCEPT}
           multiple
           hidden
           onChange={(e) => void upload([...(e.target.files ?? [])])}
@@ -604,10 +633,17 @@ export function Documents({
                   : "Файл сохранится в этом браузере. Для распознавания документ передаётся выбранному AI-сервису; нужен интернет."}
         </small>
       </div>
+      <span ref={progress} />
       {busy && phase ? (
         <p className="recognition-progress" role="status">
           <LoaderCircle size={17} />
           {phase}
+        </p>
+      ) : null}
+      {incoming && !(busy && phase) ? (
+        <p className="recognition-progress" role="status">
+          <LoaderCircle size={17} />
+          Файлы загрузятся, когда закончится текущее действие.
         </p>
       ) : null}
       {note.text && !noteDone ? (

@@ -5,10 +5,13 @@ import { WifiOff } from "lucide-react";
 import {
   accessBeforeCheck,
   checkAppUser,
+  knownDevice,
   type WorkspaceAccess,
 } from "@/lib/app-access";
 import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { AccountStorageProvider } from "./account-storage";
+import { useOpenedInvite } from "./use-pending-invite";
+import { BROKEN_INVITE } from "@/lib/pending-invite";
 import { SetNewPassword } from "./set-new-password";
 
 const VERIFY_FAILED =
@@ -18,6 +21,8 @@ export function AppAccess({ children }: { children: ReactNode }) {
   const account = useCloudAccount();
   const token = account.session?.access_token;
   const sessionUser = account.session?.user.id;
+  const opened = useOpenedInvite();
+  const invite = opened === BROKEN_INVITE ? null : opened;
   const [access, setAccess] = useState<WorkspaceAccess | null>(null);
   const [failure, setFailure] = useState("");
   const [retry, setRetry] = useState(0);
@@ -94,16 +99,28 @@ export function AppAccess({ children }: { children: ReactNode }) {
     <main className="app-access">
       <div className="app-access-card">
         <span className="app-access-brand">вместе</span>
-        <h1>Ваши поездки начинаются здесь</h1>
+        <h1>
+          {invite
+            ? "Вас пригласили в поездку"
+            : "Ваши поездки начинаются здесь"}
+        </h1>
         <p>
-          Войдите или создайте аккаунт, чтобы добавлять билеты, бронирования и
-          документы в план поездки.
+          {invite
+            ? "Создайте аккаунт или войдите в свой — и сможете открыть общий план с друзьями."
+            : "Войдите или создайте аккаунт, чтобы добавлять билеты, бронирования и документы в план поездки."}
         </p>
         {checking ? (
           <p role="status">Проверяем вход…</p>
         ) : (
           <>
-            <CloudAccount account={account} disabled={false} purpose="app" />
+            <CloudAccount
+              key={invite ? "invited" : "own"}
+              account={account}
+              disabled={false}
+              purpose="app"
+              invite={invite ?? undefined}
+              startWith={invite && !knownDevice() ? "signup" : "signin"}
+            />
             {failure ? (
               <div role="alert">
                 <p>{failure}</p>

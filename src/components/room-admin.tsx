@@ -24,11 +24,11 @@ export const roleLabels: Record<RoomRole, string> = {
 
 export const roleDescriptions: Record<RoomRole, string> = {
   owner:
-    "Вы — организатор: публикуете план, назначаете роли и можете удалить комнату.",
+    "Вы — организатор: ваши изменения плана приходят участникам сами. Вы назначаете роли и можете удалить комнату.",
   admin:
-    "Вы — администратор: связываете людей с аккаунтами, подтверждаете «Это я», меняете код приглашения, удаляете читателей и управляете файлами.",
+    "Вы — администратор: связываете людей с аккаунтами, подтверждаете «Это я», меняете ссылку-приглашение, удаляете читателей и управляете файлами.",
   viewer:
-    "Вы — читатель: видите общий план и файлы. Личные поездки других аккаунтов недоступны.",
+    "Вы — читатель: видите общий план и файлы, ведёте общие расходы. Личные поездки других аккаунтов недоступны.",
 };
 
 /** Organizer only: admin or reader for one member. */
@@ -205,7 +205,7 @@ const actionText: Record<RoomLogEntry["action"], string> = {
   claim_made: "отправил(а) запрос «Это я»",
   claim_closed: "закрыл(а) запрос «Это я»",
   plan_published: "опубликовал(а) план",
-  invite_rotated: "заменил(а) код приглашения",
+  invite_rotated: "заменил(а) ссылку-приглашение",
   file_added: "добавил(а) файл",
   file_removed: "удалил(а) файл",
 };
@@ -233,6 +233,24 @@ export function logLine(room: TripRoom, entry: RoomLogEntry): string {
     parts.push(`→ ${roleLabels[role]}`);
   if (typeof name === "string") parts.push(`«${name}»`);
   return parts.join(" ");
+}
+
+/** The plan is published after every edit: show a run of them as one line. */
+export function groupLog(
+  entries: RoomLogEntry[],
+): { entry: RoomLogEntry; times: number }[] {
+  return entries.reduce<{ entry: RoomLogEntry; times: number }[]>(
+    (groups, entry) => {
+      const last = groups.at(-1);
+      return last &&
+        entry.action === "plan_published" &&
+        last.entry.action === entry.action &&
+        last.entry.actor === entry.actor
+        ? [...groups.slice(0, -1), { ...last, times: last.times + 1 }]
+        : [...groups, { entry, times: 1 }];
+    },
+    [],
+  );
 }
 
 /** Organizer and admins: the room's action log, loaded on demand. */
@@ -279,7 +297,7 @@ export function RoomLog({ room, userId }: { room: TripRoom; userId: string }) {
         </p>
       ) : entries.length ? (
         <ol>
-          {entries.map((entry) => (
+          {groupLog(entries).map(({ entry, times }) => (
             <li key={entry.id}>
               <time dateTime={entry.created_at}>
                 {new Date(entry.created_at).toLocaleString("ru-RU", {
@@ -290,6 +308,7 @@ export function RoomLog({ room, userId }: { room: TripRoom; userId: string }) {
                 })}
               </time>{" "}
               {logLine(room, entry)}
+              {times > 1 ? ` · изменений подряд: ${times}` : null}
             </li>
           ))}
         </ol>

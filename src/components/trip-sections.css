@@ -931,59 +931,6 @@
   line-height: 1.6;
   margin-top: 0;
 }
-.atlas-event-menu {
-  position: relative;
-  flex: 0 0 44px;
-  margin-right: -8px;
-}
-.atlas-event-menu > summary {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  list-style: none;
-  cursor: pointer;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  color: var(--muted);
-}
-.atlas-event-menu > summary::-webkit-details-marker {
-  display: none;
-}
-.atlas-event-menu > summary:hover,
-.atlas-event-menu[open] > summary {
-  background: var(--line);
-  color: var(--ink);
-}
-.atlas-event-menu > div {
-  position: absolute;
-  right: 0;
-  top: 44px;
-  z-index: 5;
-  width: 225px;
-  max-width: 70vw;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: 0 10px 35px #11111114;
-}
-.atlas-event-menu :is(button, a) {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 44px;
-  width: 100%;
-  padding: 10px;
-  border-radius: 8px;
-  font-size: var(--text-sm);
-  text-align: left;
-  color: var(--ink);
-  text-decoration: none;
-}
-.atlas-event-menu :is(button, a):hover {
-  background: var(--surface-2);
-}
 .atlas-event-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1049,12 +996,6 @@
 }
 .atlas-timeline .ongoing-stay-text {
   flex: 1 1 calc(100% - 40px);
-}
-.atlas-timeline .add-day-button {
-  min-height: 44px;
-  color: var(--ink);
-  border-color: var(--line-strong);
-  font-size: var(--text-md);
 }
 .atlas-timeline .empty-day {
   padding: 24px 12px;

@@ -4,6 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Dialog, Field, FormError } from "./dialog";
 import { ZoneSelect } from "./zone-select";
 import { eventZones, routeZoneFix, zoneOfPlace } from "@/lib/city-zones";
+import { isTravel } from "@/lib/event-facts";
 import { zoneCity } from "@/lib/time-zones";
 import {
   deviceTimeZone,
@@ -69,9 +70,6 @@ const KIND_FORM = {
   }
 >;
 
-const isTravel = (kind: TripEvent["kind"]) =>
-  kind === "flight" || kind === "transport";
-
 /** The next calendar day, for a default check-out. */
 function nextDay(day: string): string {
   const next = new Date(`${day}T12:00:00Z`);
@@ -112,6 +110,8 @@ export function TripEditor({
     try {
       await onSave(
         parseTrip({
+          // Expenses and the link to a shared plan have no fields here.
+          ...item,
           id: item?.id ?? crypto.randomUUID(),
           title: form.get("title"),
           destination: form.get("destination"),
@@ -120,7 +120,6 @@ export function TripEditor({
           timeZone: form.get("timeZone"),
           members: item?.members ?? [{ id: crypto.randomUUID(), name: "Вы" }],
           events: item?.events ?? [],
-          ...(item?.revision === undefined ? {} : { revision: item.revision }),
         }),
       );
       onClose();
@@ -356,7 +355,11 @@ export function EventEditor({
   }
   return (
     <Dialog
-      title={item ? "Редактировать событие" : "Добавить событие"}
+      title={
+        item
+          ? "Изменить событие"
+          : `Добавить: ${eventKinds[kind].toLocaleLowerCase("ru")}`
+      }
       onClose={onClose}
       wide
       dirty={dirty}
@@ -652,8 +655,8 @@ export function MembersEditor({
     <Dialog title="Участники поездки" onClose={onClose} dirty={dirty}>
       <p className="muted">
         Новый участник сохраняется сразу. Имя можно исправить прямо в списке —
-        отметки в событиях сохранятся. Пригласить людей в общий план можно через
-        «Комнаты и приглашения».
+        отметки в событиях сохранятся. Позвать людей в общий план можно ссылкой:
+        «Ещё» → «Пригласить друзей».
       </p>
       <div className="member-list">
         {members.map((member, index) => (

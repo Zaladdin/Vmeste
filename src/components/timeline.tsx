@@ -1,5 +1,4 @@
 "use client";
-import { useEffect } from "react";
 import { zoneCity } from "@/lib/time-zones";
 import {
   BedDouble,
@@ -7,7 +6,6 @@ import {
   Footprints,
   TrainFront,
   Plus,
-  Ellipsis,
   MapPin,
   Paperclip,
   ArrowUpRight,
@@ -27,43 +25,6 @@ import {
 } from "@/lib/model";
 import { OpenEventDocuments } from "./event-documents";
 
-const EVENT_MENU = "details.atlas-event-menu";
-
-/** One event menu at a time; a tap elsewhere or Escape closes it. */
-function useEventMenus() {
-  useEffect(() => {
-    const closeAll = (except?: Element | null) => {
-      for (const menu of document.querySelectorAll<HTMLDetailsElement>(
-        `${EVENT_MENU}[open]`,
-      ))
-        if (menu !== except) menu.open = false;
-    };
-    const pointer = (event: PointerEvent) =>
-      closeAll((event.target as Element | null)?.closest(EVENT_MENU));
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      const open = document.querySelector<HTMLDetailsElement>(
-        `${EVENT_MENU}[open]`,
-      );
-      if (!open) return;
-      closeAll();
-      open.querySelector("summary")?.focus();
-    };
-    const toggle = (event: Event) => {
-      const menu = event.target as HTMLDetailsElement;
-      if (menu.matches?.(EVENT_MENU) && menu.open) closeAll(menu);
-    };
-    document.addEventListener("pointerdown", pointer);
-    document.addEventListener("keydown", key);
-    document.addEventListener("toggle", toggle, true);
-    return () => {
-      document.removeEventListener("pointerdown", pointer);
-      document.removeEventListener("keydown", key);
-      document.removeEventListener("toggle", toggle, true);
-    };
-  }, []);
-}
-
 export const kindIcons = {
   flight: Plane,
   stay: BedDouble,
@@ -74,22 +35,17 @@ export function Timeline({
   trip,
   date,
   documents,
-  onEdit,
-  onAdd,
-  onDocuments,
+  onEvent,
   onOpenDocument,
   compact = false,
 }: {
   trip: Trip;
   date: string;
   documents: StoredDocument[];
-  onEdit: (item: TripEvent) => void;
-  onAdd: () => void;
-  onDocuments: (eventId: string) => void;
+  onEvent: (item: TripEvent) => void;
   onOpenDocument: (documentId: string) => void;
   compact?: boolean;
 }) {
-  useEventMenus();
   const events = eventsForDay(trip.events, date);
   const overnight = trip.events.filter(
     (e) =>
@@ -130,7 +86,7 @@ export function Timeline({
               <ArrowUpRight size={14} aria-hidden="true" />
             </a>
           ) : null}
-          <button className="text-button" onClick={() => onEdit(e)}>
+          <button className="text-button" onClick={() => onEvent(e)}>
             Детали
           </button>
         </div>
@@ -142,9 +98,8 @@ export function Timeline({
           </span>
           <h3>День для новых впечатлений</h3>
           <p>
-            Добавьте место, прогулку или переезд.
-            <br />
-            Можно оставить время для спонтанных планов.
+            Нажмите «Добавить»: билет, отель, место или прогулка. Можно оставить
+            время и для спонтанных планов.
           </p>
         </div>
       ) : (
@@ -155,7 +110,6 @@ export function Timeline({
               ? item.endLocal!
               : `${item.date}T${item.time}`;
             const zone = arrival ? item.endTimeZone! : item.timeZone;
-            const Icon = kindIcons[item.kind];
             const docs = documents.filter((d) =>
               linkedEventIds(d).includes(item.id),
             );
@@ -179,51 +133,13 @@ export function Timeline({
                     </time>
                     <button
                       className="event-title"
-                      onClick={() => onEdit(item)}
+                      onClick={() => onEvent(item)}
                     >
                       {arrival
                         ? `${item.kind === "flight" ? "Прилёт" : "Прибытие"}: `
                         : ""}
                       {item.title}
                     </button>
-                    <details className="atlas-event-menu">
-                      <summary aria-label={`Действия: ${item.title}`}>
-                        <Ellipsis size={20} aria-hidden="true" />
-                      </summary>
-                      <div
-                        onClick={(event) => {
-                          if (
-                            (event.target as HTMLElement).closest("button, a")
-                          )
-                            event.currentTarget
-                              .closest("details")
-                              ?.removeAttribute("open");
-                        }}
-                      >
-                        <button onClick={() => onEdit(item)}>
-                          <Icon size={17} aria-hidden="true" /> Редактировать
-                        </button>
-                        <button onClick={() => onDocuments(item.id)}>
-                          <Paperclip size={17} aria-hidden="true" />
-                          {docs.length
-                            ? "Все документы"
-                            : "Прикрепить документ"}
-                        </button>
-                        {compact && item.location ? (
-                          <a
-                            href={mapLink(item.location)}
-                            target="_blank"
-                            rel="noreferrer"
-                            aria-label={`Открыть адрес: ${item.location}`}
-                          >
-                            <MapPin size={17} aria-hidden="true" />
-                            {item.kind === "flight"
-                              ? " Открыть аэропорт"
-                              : " Открыть адрес"}
-                          </a>
-                        ) : null}
-                      </div>
-                    </details>
                   </div>
                   <p className="atlas-event-zone">{zoneCity(zone)}</p>
                   {arrival ? (
@@ -295,20 +211,16 @@ export function Timeline({
           })}
         </div>
       )}
-      <button className="add-day-button" onClick={onAdd}>
-        <Plus size={20} />
-        Добавить в этот день
-      </button>
     </section>
   );
 }
 export function Places({
   trip,
-  onEdit,
+  onEvent,
   onAdd,
 }: {
   trip: Trip;
-  onEdit: (item: TripEvent) => void;
+  onEvent: (item: TripEvent) => void;
   onAdd: () => void;
 }) {
   const places = trip.events
@@ -341,7 +253,7 @@ export function Places({
                 <Icon size={22} />
               </span>
               <div>
-                <button className="event-title" onClick={() => onEdit(item)}>
+                <button className="event-title" onClick={() => onEvent(item)}>
                   {item.title}
                 </button>
                 <p className="muted">{item.location}</p>

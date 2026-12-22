@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { keepExpenses, keptRows } from "./expense-book";
 import {
   exportTrip,
   importTrip,
@@ -68,6 +69,13 @@ export async function createBackup(
   storage: AccountStorage,
 ): Promise<Blob> {
   const snapshot = await storage.tripSnapshot(tripId);
+  // A restored trip is a separate one: it follows no shared plan.
+  const { followed: _followed, ...own } = snapshot.trip;
+  // The room keeps the shared expenses; the copy must be complete without it.
+  const books = await Promise.all(
+    (await storage.getTripRooms(tripId)).map(storage.getExpenseBook),
+  );
+  const trip = keepExpenses(own, books.flatMap(keptRows));
   const { directory } = await storage.loadPeopleDirectory();
   const people = tripPeopleForBackup(directory, tripId);
   if (
@@ -99,7 +107,7 @@ export async function createBackup(
       JSON.stringify({
         format: "vmeste-backup",
         version: 1,
-        trip: snapshot.trip,
+        trip,
         documents,
         ...(people.length ? { people } : {}),
       }),

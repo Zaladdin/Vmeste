@@ -6,6 +6,7 @@ import {
   type RemoteTrip,
   type SyncRemote,
 } from "./sync-client";
+import { mergeCopies, packCopy, sameCopy, unpackCopy } from "./sync-copies";
 
 /** What this device knows about each synced trip. */
 export interface SyncEntry {
@@ -13,6 +14,8 @@ export interface SyncEntry {
   cloudRevision: number;
   /** Local trip revision at that moment; a different one means local edits. */
   localRevision: number;
+  /** For a copy of a shared plan: the version both sides had then. */
+  base?: Trip;
 }
 export interface SyncState {
   /** Server time of the newest change already pulled. */
@@ -57,13 +60,24 @@ export const PULL_OVERLAP_MS = 5000;
  */
 const CLIENT_MAX_BYTES = Math.floor(MAX_SYNCED_TRIP_BYTES * 0.8);
 
+function parseBase(value: unknown): Pick<SyncEntry, "base"> {
+  if (value === undefined) return {};
+  try {
+    return { base: parseTrip(value) };
+  } catch {
+    return {}; // Then a conflict keeps both versions.
+  }
+}
+const baseOf = (trip: Trip): Pick<SyncEntry, "base"> =>
+  trip.followed ? { base: trip } : {};
+
 export function parseSyncState(value: unknown): SyncState {
   if (typeof value !== "object" || value === null) return EMPTY_SYNC_STATE;
   const raw = value as Record<string, unknown>;
   const trips: Record<string, SyncEntry> = {};
   if (typeof raw.trips === "object" && raw.trips !== null)
     for (const [id, entry] of Object.entries(raw.trips)) {
-      const { cloudRevision, localRevision } = (entry ?? {}) as Record<
+      const { cloudRevision, localRevision, base } = (entry ?? {}) as Record<
         string,
         unknown
       >;
@@ -74,6 +88,7 @@ export function parseSyncState(value: unknown): SyncState {
         trips[id] = {
           cloudRevision: cloudRevision as number,
           localRevision: localRevision as number,
+          ...parseBase(base),
         };
     }
   return {
@@ -82,12 +97,6 @@ export function parseSyncState(value: unknown): SyncState {
       ? { lastPulledAt: raw.lastPulledAt }
       : {}),
   };
-}
-
-/** The plan as stored in the cloud: the local save counter stays local. */
-function cloudCopy(trip: Trip): object {
-  const { revision: _local, ...plan } = trip;
-  return plan;
 }
 
 function isDirty(trip: Trip, entry?: SyncEntry): boolean {
@@ -179,14 +188,19 @@ export async function syncTrips(
       }
       let incoming: Trip;
       try {
-        incoming = parseTrip(row.data);
+        incoming = parseTrip(unpackCopy(row.data));
       } catch {
         // Written by a newer app version: keep pulling it until it can be read.
         holdCursor = true;
         continue;
       }
-      if (mine && isDirty(mine, entry)) {
-        const { revision: _r, ...plan } = mine;
+      const conflict =
+        mine && isDirty(mine, entry) && !sameCopy(mine, incoming);
+      // Updates of a shared plan are automatic: they must not look like the
+      // person edited the trip on two devices.
+      const merged = conflict ? mergeCopies(entry?.base, mine, incoming) : null;
+      if (conflict && !merged) {
+        const { revision: _r, followed: _followed, ...plan } = mine;
         await local.applyRemote(
           {
             ...plan,
@@ -198,13 +212,15 @@ export async function syncTrips(
         conflicts.push(mine.title);
       }
       const saved = await local.applyRemote(
-        incoming,
+        merged ?? incoming,
         mine ? (mine.revision ?? 0) : null,
       );
       byId.set(saved.id, saved);
       trips[row.trip_id] = {
         cloudRevision: row.revision,
-        localRevision: saved.revision ?? 0,
+        // A merged trip still has to be sent.
+        localRevision: merged ? -1 : (saved.revision ?? 0),
+        ...baseOf(incoming),
       };
       changed = true;
       advance(row);
@@ -221,7 +237,7 @@ export async function syncTrips(
   for (const trip of current) {
     const entry = trips[trip.id];
     if (!isDirty(trip, entry)) continue;
-    const data = cloudCopy(trip);
+    const data = packCopy(trip);
     if (
       new TextEncoder().encode(JSON.stringify(data)).length > CLIENT_MAX_BYTES
     ) {
@@ -239,9 +255,12 @@ export async function syncTrips(
       trips[trip.id] = {
         cloudRevision: revision,
         localRevision: trip.revision ?? 0,
+        ...baseOf(trip),
       };
     } catch (failure) {
       // A conflict means another device wrote first: the next pull resolves it.
+      // A row this device knows nothing about may be older than the cursor.
+      if (failure instanceof SyncConflictError && !entry) cursor = undefined;
       if (!(failure instanceof SyncConflictError)) {
         error ??= failure;
         return done();

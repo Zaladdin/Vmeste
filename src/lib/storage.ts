@@ -32,6 +32,7 @@ import {
   type RecognitionResult,
 } from "./recognition";
 import { parseCityDirectory, type CityDirectory } from "./cities";
+import { parseBook, type ExpenseBook } from "./expense-book";
 import {
   PEOPLE_DIRECTORY_KEY,
   ROOM_COPIES_KEY,
@@ -40,6 +41,10 @@ import {
 } from "./storage-schema";
 import { createTripTrash, moveTripToTrash } from "./trip-trash";
 
+/** Shared expenses of a room as known on this device. */
+const EXPENSE_BOOK_KEY = "expense-book:";
+/** One entry per room: a plan may take up to a megabyte. */
+const SEEN_PLAN_KEY = "seen-plan:";
 const REMEMBERED_PLACES_KEY = "remembered-places";
 const BACKUPS_KEY = "backups";
 const SYNC_STATE_KEY = "sync-state";
@@ -670,6 +675,14 @@ export function createAccountStorage(userId: string) {
     return typeof tripId === "string" ? tripId : undefined;
   }
 
+  /** Shared rooms whose plan this local trip holds, own rooms included. */
+  async function getTripRooms(tripId: string): Promise<string[]> {
+    const db = await database();
+    const copies = await db.get("settings", ROOM_COPIES_KEY);
+    if (typeof copies !== "object" || copies === null) return [];
+    return Object.keys(copies).filter((roomId) => copies[roomId] === tripId);
+  }
+
   async function setRoomCopy(roomId: string, tripId: string): Promise<void> {
     const db = await database();
     const transaction = db.transaction("settings", "readwrite");
@@ -680,6 +693,43 @@ export function createAccountStorage(userId: string) {
       ROOM_COPIES_KEY,
     );
     await transaction.done;
+  }
+
+  /** The organizer's plan whose changes were already read on this device. */
+  async function getSeenPlan(roomId: string): Promise<Trip | undefined> {
+    const db = await database();
+    const stored = await db.get("settings", `${SEEN_PLAN_KEY}${roomId}`);
+    if (typeof stored !== "object" || stored === null) return undefined;
+    try {
+      return parseTrip(stored);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function setSeenPlan(roomId: string, plan: Trip): Promise<void> {
+    const db = await database();
+    await db.put("settings", { ...plan }, `${SEEN_PLAN_KEY}${roomId}`);
+  }
+
+  async function getExpenseBook(roomId: string): Promise<ExpenseBook> {
+    const db = await database();
+    return parseBook(await db.get("settings", `${EXPENSE_BOOK_KEY}${roomId}`));
+  }
+
+  /** Read, change and write in one step: other tabs and rounds do the same. */
+  async function updateExpenseBook(
+    roomId: string,
+    change: (book: ExpenseBook) => ExpenseBook,
+  ): Promise<ExpenseBook> {
+    const db = await database();
+    const key = `${EXPENSE_BOOK_KEY}${roomId}`;
+    const transaction = db.transaction("settings", "readwrite");
+    const current = parseBook(await transaction.store.get(key));
+    const next = change(current);
+    if (next !== current) await transaction.store.put({ ...next }, key);
+    await transaction.done;
+    return next;
   }
 
   /** "Who am I" and the "only mine" filter, saved per trip on this device. */
@@ -1315,7 +1365,12 @@ export function createAccountStorage(userId: string) {
     loadRememberedPlaces,
     rememberPlace,
     getRoomCopy,
+    getTripRooms,
     setRoomCopy,
+    getSeenPlan,
+    setSeenPlan,
+    getExpenseBook,
+    updateExpenseBook,
     getSelfChoice,
     setSelfChoice,
     getBackupInfo,

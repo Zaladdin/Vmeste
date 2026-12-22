@@ -7,6 +7,8 @@ export interface SelfChoice {
 }
 
 const SELF_NAMES = new Set(["вы", "я", "me", "you"]);
+export const isSelfName = (name: string): boolean =>
+  SELF_NAMES.has(name.trim().toLocaleLowerCase("ru"));
 
 /**
  * The participant who is "me": the saved choice if that person still exists,
@@ -14,9 +16,7 @@ const SELF_NAMES = new Set(["вы", "я", "me", "you"]);
  */
 export function selfMember(trip: Trip, saved?: string): string | undefined {
   if (saved && trip.members.some((member) => member.id === saved)) return saved;
-  return trip.members.find((member) =>
-    SELF_NAMES.has(member.name.trim().toLocaleLowerCase("ru")),
-  )?.id;
+  return trip.members.find((member) => isSelfName(member.name))?.id;
 }
 
 /**

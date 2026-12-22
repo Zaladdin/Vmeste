@@ -39,6 +39,11 @@ export function forgetVerifiedUser(): void {
   }
 }
 
+/** Someone has already used the app here, so they probably have an account. */
+export function knownDevice(): boolean {
+  return readItem(VERIFIED_USER_KEY) !== null;
+}
+
 function verifiedHere(userId: string): boolean {
   return readItem(VERIFIED_USER_KEY) === userId;
 }

@@ -1,0 +1,82 @@
+.invite-link {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+}
+.invite-link code {
+  padding: 12px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.invite-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.invite-buttons .button {
+  flex: 1 1 180px;
+}
+/* Stays in the page while empty, so screen readers notice new text. */
+.invite-status:empty {
+  margin-top: -12px;
+}
+.invite-status {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.invite-body {
+  display: grid;
+  gap: 14px;
+  line-height: 1.6;
+}
+.invite-body .invite-link {
+  margin: 0;
+}
+.invite-body > .button {
+  justify-self: start;
+}
+.invite-notice {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.invite-people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.invite-people li {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.invite-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.invite-trip strong {
+  display: block;
+  font-size: 20px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.invite-trip:focus {
+  outline: none;
+}

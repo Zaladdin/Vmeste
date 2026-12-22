@@ -23,6 +23,8 @@ export const expenseSchema = z
     paidBy: id,
     splitAmong: z.array(id).min(1).max(50),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    /** Money handed back: evens out a debt, is not spent on the trip. */
+    kind: z.literal("repayment").optional(),
   })
   .strict();
 export type Expense = z.infer<typeof expenseSchema>;
@@ -97,12 +99,12 @@ export function settleUp(expenses: readonly Expense[]): Transfer[] {
   return transfers;
 }
 
-/** Totals spent per currency, largest first. */
+/** Totals spent per currency, largest first; repayments are not spending. */
 export function totals(
   expenses: readonly Expense[],
 ): { currency: string; amount: number }[] {
   const sums = new Map<string, number>();
-  for (const expense of expenses)
+  for (const expense of expenses.filter((item) => item.kind !== "repayment"))
     sums.set(
       expense.currency,
       (sums.get(expense.currency) ?? 0) + expense.amount,
@@ -126,6 +128,42 @@ export function amountInput(minor: number): string {
   const whole = Math.floor(minor / 100);
   const cents = minor % 100;
   return cents ? `${whole},${String(cents).padStart(2, "0")}` : String(whole);
+}
+
+/**
+ * The debt is paid back: `from` gave `to` the money. Both may mark it on their
+ * phones, so the id comes from the debt and the list it was counted from: the
+ * second mark is the same entry, not another payment.
+ */
+export async function repayment(
+  transfer: Transfer,
+  expenses: readonly Expense[],
+  date: string,
+): Promise<Expense> {
+  const list = expenses.map((item) => `${item.id}:${item.amount}`).sort();
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([
+      transfer.from,
+      transfer.to,
+      transfer.currency,
+      transfer.amount,
+      list,
+    ]),
+  );
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const id = [...hash.slice(0, 16)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return {
+    id: `repaid-${id}`,
+    title: "Возврат долга",
+    amount: transfer.amount,
+    currency: transfer.currency,
+    paidBy: transfer.from,
+    splitAmong: [transfer.to],
+    date,
+    kind: "repayment",
+  };
 }
 
 export function formatMoney(minor: number, currency: string): string {

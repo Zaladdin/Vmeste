@@ -75,7 +75,9 @@ describe("routeOfTitle and cityKey", () => {
 
   it("drops an airline and flight number written after the destination", () => {
     expect(
-      routeOfTitle("Перелёт Phu Quoc Island — Da Nang, Sun PhuQuoc Airways 9G2962"),
+      routeOfTitle(
+        "Перелёт Phu Quoc Island — Da Nang, Sun PhuQuoc Airways 9G2962",
+      ),
     ).toEqual({ from: "Phu Quoc Island", to: "Da Nang" });
     expect(routeOfTitle("Баку → Стамбул, рейс J2 077")).toEqual({
       from: "Баку",

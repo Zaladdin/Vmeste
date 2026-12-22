@@ -11,7 +11,10 @@ export function PeopleDuplicates({
   onApplied,
 }: {
   trip: Trip;
-  onApplied: (updated: Trip) => Promise<void>;
+  onApplied: (
+    updated: Trip,
+    merged: { keepId: string; mergeIds: string[] },
+  ) => Promise<void>;
 }) {
   const { mergePeople } = useAccountStorage();
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -60,7 +63,7 @@ export function PeopleDuplicates({
       );
       saved = true;
       if (version !== generation.current) return;
-      await onApplied(updated);
+      await onApplied(updated, request);
       if (version !== generation.current) return;
       setConfirmation(null);
       setNotice(
@@ -94,9 +97,9 @@ export function PeopleDuplicates({
           </p>
           <p>
             Выберите основной ID, особенно если он уже связан с аккаунтом в
-            комнате. После отдельной публикации обновлённого плана привязки
-            удалённых ID в комнате будут сняты. Даты, события и оригиналы
-            документов сохранятся.
+            комнате. Если поездка общая, изменение сразу уйдёт друзьям, и
+            привязки удалённых ID в комнате будут сняты. Даты, события и
+            оригиналы документов сохранятся.
           </p>
           <div className="discovered-people-list">
             {groups.map(([key, people]) => {

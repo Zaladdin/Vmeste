@@ -20,8 +20,6 @@ export function PlanPanel({
   onDate,
   onShowMap,
   onEvent,
-  onAddEvent,
-  onDocuments,
   onOpenDocument,
 }: {
   /** The trip as shown (already filtered by "only mine" when it is on). */
@@ -41,8 +39,6 @@ export function PlanPanel({
   /** Only in the list view: opens the map for the chosen day. */
   onShowMap?: () => void;
   onEvent: (event: TripEvent) => void;
-  onAddEvent: () => void;
-  onDocuments: (eventId?: string) => void;
   onOpenDocument: (documentId: string) => void;
 }) {
   return (
@@ -83,9 +79,7 @@ export function PlanPanel({
         trip={trip}
         date={date}
         documents={documents}
-        onEdit={onEvent}
-        onAdd={onAddEvent}
-        onDocuments={onDocuments}
+        onEvent={onEvent}
         onOpenDocument={onOpenDocument}
       />
     </>

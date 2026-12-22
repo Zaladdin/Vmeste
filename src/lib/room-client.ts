@@ -1,3 +1,4 @@
+import { canonicalJson } from "./canonical";
 import { z } from "zod";
 import { getCloudClient } from "./cloud-client";
 import { parseTrip, type Trip } from "./model";
@@ -130,7 +131,7 @@ const messages = {
     "Нет доступа к этой комнате. Возможно, владелец удалил вас из участников.",
   ROOM_NOT_FOUND: "Комната не найдена или доступ к ней закрыт.",
   ROOM_INVALID_CODE:
-    "Проверьте код комнаты. Возможно, владелец уже заменил его.",
+    "Ссылка или код не подходит. Возможно, организатор уже заменил приглашение.",
   ROOM_CONFLICT: "Комната уже изменилась. Обновите её перед сохранением.",
   ROOM_LIMIT: "Достигнут предел комнат или участников.",
   ROOM_INVALID_TRIP: "Не удалось опубликовать план. Проверьте данные поездки.",
@@ -155,6 +156,11 @@ const messages = {
   ROOM_INVALID_FILE: "Можно добавить PDF, JPG, PNG или WebP размером до 20 МБ.",
   ROOM_FILE_FAILED:
     "Не удалось передать файл. Проверьте интернет и настройку хранилища room-files.",
+  ROOM_EXPENSES_NOT_READY:
+    "Общие расходы ещё не включены: примените миграцию room_expenses в Supabase.",
+  ROOM_INVALID_EXPENSE: "Расход не принят. Проверьте сумму и участников.",
+  ROOM_EXPENSE_FORBIDDEN:
+    "Чужой расход может изменить только организатор или администратор.",
   ROOM_UNAVAILABLE:
     "Не удалось связаться с комнатой. Проверьте интернет и повторите действие.",
 } as const;
@@ -187,6 +193,7 @@ function checkedTrip(
     const {
       revision: _localRevision,
       expenses: _expenses,
+      followed: _followed,
       ...trip
     } = parseTrip(raw);
     if (new TextEncoder().encode(JSON.stringify(trip)).byteLength > 1_048_576)
@@ -229,7 +236,7 @@ async function verified(
 }
 
 /** Pin the verified token: a later SDK account switch cannot send A's plan as B. */
-async function rpc(
+export async function roomRpc(
   userId: string,
   name: string,
   args: Record<string, unknown> = {},
@@ -323,7 +330,7 @@ function checkedManagerRoom(data: unknown, userId: string, roomId: string) {
 }
 
 export async function roomCapabilities(userId: string): Promise<boolean> {
-  const data = await rpc(userId, "trip_rooms_capability");
+  const data = await roomRpc(userId, "trip_rooms_capability");
   if (
     !z
       .object({ version: z.literal(1) })
@@ -334,7 +341,7 @@ export async function roomCapabilities(userId: string): Promise<boolean> {
   return true;
 }
 export async function listRooms(userId: string): Promise<RoomSummary[]> {
-  const data = await rpc(userId, "list_trip_rooms");
+  const data = await roomRpc(userId, "list_trip_rooms");
   const parsed = z.array(summarySchema).max(100).safeParse(data);
   if (
     !parsed.success ||
@@ -348,7 +355,7 @@ export async function readRoom(
   roomId: string,
 ): Promise<TripRoom> {
   return checkedRoom(
-    await rpc(userId, "read_trip_room", { p_room_id: validId(roomId) }),
+    await roomRpc(userId, "read_trip_room", { p_room_id: validId(roomId) }),
     userId,
     roomId,
   );
@@ -358,7 +365,7 @@ export async function createRoom(
   trip: Trip,
 ): Promise<{ room: TripRoom; invite_code: string }> {
   const snapshot = checkedTrip(trip, "ROOM_INVALID_TRIP");
-  const data = await rpc(userId, "create_trip_room", { p_trip: snapshot });
+  const data = await roomRpc(userId, "create_trip_room", { p_trip: snapshot });
   const parsed = inviteSchema.extend({ room: z.unknown() }).safeParse(data);
   if (!parsed.success) fail("ROOM_INVALID_RESPONSE");
   const room = checkedOwnerRoom(parsed.data.room, userId);
@@ -373,7 +380,7 @@ export async function joinRoom(
   const normalized = code.replace(/[\s-]/g, "").toLowerCase();
   if (!/^[a-f0-9]{32}$/.test(normalized)) fail("ROOM_INVALID_CODE");
   return checkedRoom(
-    await rpc(userId, "join_trip_room", { p_invite_code: normalized }),
+    await roomRpc(userId, "join_trip_room", { p_invite_code: normalized }),
     userId,
   );
 }
@@ -385,7 +392,7 @@ export async function publishRoom(
 ): Promise<TripRoom> {
   const snapshot = checkedTrip(trip, "ROOM_INVALID_TRIP");
   const room = checkedOwnerRoom(
-    await rpc(userId, "publish_trip_room", {
+    await roomRpc(userId, "publish_trip_room", {
       p_room_id: validId(roomId),
       p_trip: snapshot,
       p_expected_revision: validRevision(expectedRevision),
@@ -406,7 +413,7 @@ export async function linkRoomPerson(
   if (!z.string().min(1).max(100).safeParse(personId).success)
     fail("ROOM_INVALID_TRIP");
   return checkedManagerRoom(
-    await rpc(userId, "link_trip_room_person", {
+    await roomRpc(userId, "link_trip_room_person", {
       p_room_id: validId(roomId),
       p_person_id: personId,
       p_user_id: targetUserId === null ? null : validId(targetUserId),
@@ -421,7 +428,7 @@ export async function rotateRoomInvite(
   roomId: string,
 ): Promise<{ invite_code: string }> {
   const parsed = inviteSchema.safeParse(
-    await rpc(userId, "rotate_trip_room_invite", {
+    await roomRpc(userId, "rotate_trip_room_invite", {
       p_room_id: validId(roomId),
     }),
   );
@@ -429,7 +436,7 @@ export async function rotateRoomInvite(
   return parsed.data;
 }
 export async function leaveRoom(userId: string, roomId: string): Promise<void> {
-  await rpc(userId, "leave_trip_room", { p_room_id: validId(roomId) });
+  await roomRpc(userId, "leave_trip_room", { p_room_id: validId(roomId) });
 }
 export async function removeRoomMember(
   userId: string,
@@ -437,7 +444,7 @@ export async function removeRoomMember(
   targetUserId: string,
 ): Promise<TripRoom> {
   return checkedManagerRoom(
-    await rpc(userId, "remove_trip_room_member", {
+    await roomRpc(userId, "remove_trip_room_member", {
       p_room_id: validId(roomId),
       p_user_id: validId(targetUserId),
     }),
@@ -449,7 +456,7 @@ export async function deleteRoom(
   userId: string,
   roomId: string,
 ): Promise<void> {
-  await rpc(userId, "delete_trip_room", { p_room_id: validId(roomId) });
+  await roomRpc(userId, "delete_trip_room", { p_room_id: validId(roomId) });
 }
 
 function claimsNotReady(error: unknown): never {
@@ -474,7 +481,7 @@ export async function claimRoomPerson(
     fail("ROOM_INVALID_TRIP");
   try {
     return checkedRoom(
-      await rpc(userId, "claim_trip_room_person", {
+      await roomRpc(userId, "claim_trip_room_person", {
         p_room_id: validId(roomId),
         p_person_id: personId,
       }),
@@ -496,7 +503,7 @@ export async function resolveRoomClaim(
 ): Promise<TripRoom> {
   try {
     return checkedManagerRoom(
-      await rpc(userId, "resolve_trip_room_claim", {
+      await roomRpc(userId, "resolve_trip_room_claim", {
         p_room_id: validId(roomId),
         p_user_id: validId(claimantId),
         p_accept: accept,
@@ -520,7 +527,7 @@ export async function setRoomDisplayName(
   if (trimmed.length > 60) fail("ROOM_INVALID_NAME");
   try {
     return checkedRoom(
-      await rpc(userId, "set_trip_room_display_name", {
+      await roomRpc(userId, "set_trip_room_display_name", {
         p_room_id: validId(roomId),
         p_name: trimmed || null,
       }),
@@ -551,7 +558,7 @@ export async function setRoomMemberRole(
   if (role !== "admin" && role !== "viewer") fail("ROOM_INVALID_ROLE");
   try {
     return checkedOwnerRoom(
-      await rpc(userId, "set_trip_room_member_role", {
+      await roomRpc(userId, "set_trip_room_member_role", {
         p_room_id: validId(roomId),
         p_user_id: validId(memberId),
         p_role: role,
@@ -575,9 +582,9 @@ export async function readRoomLog(
       .array(logEntrySchema)
       .max(200)
       .safeParse(
-        await rpc(userId, "read_trip_room_log", {
+        await roomRpc(userId, "read_trip_room_log", {
           p_room_id: validId(roomId),
-          p_limit: 100,
+          p_limit: 200,
         }),
       );
     if (!parsed.success) fail("ROOM_INVALID_RESPONSE");
@@ -611,7 +618,7 @@ export async function addRoomFile(
   let room: TripRoom;
   try {
     room = checkedManagerRoom(
-      await rpc(userId, "add_trip_room_file", {
+      await roomRpc(userId, "add_trip_room_file", {
         p_room_id: validId(roomId),
         p_name: name,
         p_size: file.size,
@@ -635,7 +642,7 @@ export async function addRoomFile(
     if (upload.error) throw upload.error;
     return room;
   } catch (error) {
-    await rpc(userId, "remove_trip_room_file", {
+    await roomRpc(userId, "remove_trip_room_file", {
       p_room_id: roomId,
       p_file_id: added.id,
     }).catch(() => undefined);
@@ -664,7 +671,7 @@ export async function removeRoomFile(
   }
   try {
     return checkedManagerRoom(
-      await rpc(userId, "remove_trip_room_file", {
+      await roomRpc(userId, "remove_trip_room_file", {
         p_room_id: roomId,
         p_file_id: file.id,
       }),
@@ -724,21 +731,9 @@ export function roomAccessLost(error: unknown): boolean {
   );
 }
 
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (typeof value === "object" && value !== null)
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([, item]) => item !== undefined)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([key, item]) => [key, canonical(item)]),
-    );
-  return value;
-}
-
 /** Whether the local trip already matches the published room plan. */
 export function samePlan(local: Trip, shared: Trip): boolean {
-  const { revision: _a, expenses: _c, ...left } = local;
-  const { revision: _b, expenses: _d, ...right } = shared;
-  return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
+  const { revision: _a, expenses: _c, followed: _e, ...left } = local;
+  const { revision: _b, expenses: _d, followed: _f, ...right } = shared;
+  return canonicalJson(left) === canonicalJson(right);
 }

@@ -16,6 +16,7 @@ import {
   Settings,
   Trash2,
   Upload,
+  UserPlus,
   Users,
   Wallet,
 } from "lucide-react";
@@ -30,6 +31,7 @@ import { ThemeSwitch } from "./theme-switch";
 export function MoreMenu({
   trip,
   documentsCount,
+  expensesCount,
   onlyMine,
   busy,
   offlineReady,
@@ -38,9 +40,10 @@ export function MoreMenu({
   syncText,
   onClose,
   onNavigate,
-  onAddEvent,
+  onAdd,
   onTripSettings,
   onNewTrip,
+  onInvite,
   onRooms,
   onPeople,
   onCities,
@@ -54,6 +57,8 @@ export function MoreMenu({
   trip?: Trip;
   /** Null while the list is still loading. */
   documentsCount: number | null;
+  /** The person's own and shared ones. */
+  expensesCount: number;
   onlyMine: boolean;
   busy: boolean;
   offlineReady: boolean;
@@ -64,9 +69,10 @@ export function MoreMenu({
   syncText?: string;
   onClose: () => void;
   onNavigate: (tab: AtlasTab) => void;
-  onAddEvent: () => void;
+  onAdd: () => void;
   onTripSettings: () => void;
   onNewTrip: () => void;
+  onInvite: () => void;
   onRooms: () => void;
   onPeople: () => void;
   onCities: () => void;
@@ -83,6 +89,14 @@ export function MoreMenu({
         {trip ? (
           <>
             <p className="atlas-menu-group">Поездка</p>
+            <button onClick={onAdd}>
+              <Plus size={20} />
+              Добавить билет, жильё, место…
+            </button>
+            <button onClick={onInvite}>
+              <UserPlus size={20} />
+              Пригласить друзей
+            </button>
             <button onClick={() => onNavigate("map")}>
               <MapIcon size={20} />
               Карта
@@ -99,13 +113,9 @@ export function MoreMenu({
             <button onClick={() => onNavigate("expenses")}>
               <Wallet size={20} />
               Расходы
-              {trip.expenses?.length ? (
-                <span className="atlas-menu-count">{trip.expenses.length}</span>
+              {expensesCount ? (
+                <span className="atlas-menu-count">{expensesCount}</span>
               ) : null}
-            </button>
-            <button onClick={onAddEvent}>
-              <Plus size={20} />
-              Добавить событие
             </button>
             <button onClick={onTripSettings}>
               <Settings size={20} />
@@ -323,6 +333,12 @@ export function AboutDialog({
           Файлы документов не синхронизируются — они остаются в браузере, где их
           загрузили.
         </dd>
+        <dt>Общие поездки</dt>
+        <dd>
+          Когда вы приглашаете друзей, план поездки и общие расходы хранятся на
+          сервере, и их видят все участники. Расходы с пометкой «Только у вас»
+          другим участникам не показываются.
+        </dd>
         <dt>Распознавание билетов</dt>
         <dd>
           Если оно включено, копия загруженного файла отправляется на
@@ -358,12 +374,15 @@ export function EmptyTrips({
   failed,
   busy,
   onCreate,
+  onJoin,
   onOpenCopy,
   onTrash,
 }: {
   failed: boolean;
   busy: boolean;
   onCreate: () => void;
+  /** Paste an invite link by hand. */
+  onJoin: () => void;
   onOpenCopy: () => void;
   onTrash: () => void;
 }) {
@@ -384,6 +403,11 @@ export function EmptyTrips({
         <Plus size={19} />
         Создать поездку
       </button>
+      {failed ? null : (
+        <button className="button secondary" onClick={onJoin}>
+          <UserPlus size={18} />У меня есть приглашение
+        </button>
+      )}
       <button className="text-button" disabled={busy} onClick={onOpenCopy}>
         <FolderOpen size={16} />
         Открыть сохранённую копию

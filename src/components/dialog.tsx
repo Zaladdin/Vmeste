@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { registerDialog } from "@/lib/open-dialogs";
 export function Dialog({
   title,
   onClose,
@@ -21,7 +22,11 @@ export function Dialog({
   useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
-    return () => dialog.close();
+    const closed = registerDialog();
+    return () => {
+      dialog.close();
+      closed();
+    };
   }, []);
   function requestClose() {
     if (dirty) setConfirming(true);
@@ -32,6 +37,8 @@ export function Dialog({
       ref={ref}
       className={`dialog ${wide ? "dialog-wide" : ""}`}
       onCancel={(event) => {
+        // A file picker inside that was closed without a choice says the same.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         event.stopPropagation();
         requestClose();

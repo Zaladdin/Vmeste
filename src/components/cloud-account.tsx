@@ -14,6 +14,7 @@ import {
   returnUrl,
   signInWithGoogle,
 } from "@/lib/auth-actions";
+import { ACCOUNT_INVITE } from "@/lib/pending-invite";
 import { CopyValue } from "./copy-value";
 
 export function useCloudAccount() {
@@ -99,13 +100,18 @@ export function CloudAccount({
   disabled,
   purpose = "recognition",
   compact = false,
+  invite,
+  startWith = "signin",
 }: {
   account: ReturnType<typeof useCloudAccount>;
   disabled: boolean;
   purpose?: "app" | "recognition";
   compact?: boolean;
+  /** Invite code to answer after registration, even in another browser. */
+  invite?: string;
+  startWith?: "signin" | "signup";
 }) {
-  const [mode, setMode] = useState<"signin" | "signup" | "reset">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "reset">(startWith);
   const google = useGoogleSignIn(
     account.configured && !compact && !account.session,
   );
@@ -115,6 +121,7 @@ export function CloudAccount({
   const passwordInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [letterSent, setLetterSent] = useState(false);
   const [error, setError] = useState("");
   const help = useId();
   async function submit(event: React.FormEvent) {
@@ -141,14 +148,19 @@ export function CloudAccount({
               password,
               options: {
                 emailRedirectTo: returnUrl(),
+                ...(invite ? { data: { [ACCOUNT_INVITE]: invite } } : {}),
               },
             });
       if (response.error) throw new Error(authErrorText(response.error.code));
       if (passwordInput.current) passwordInput.current.value = "";
-      if (mode === "signup" && !response.data.session)
+      if (mode === "signup" && !response.data.session) {
+        setLetterSent(true);
         setNotice(
-          "Проверьте почту: подтвердите адрес по ссылке из письма, затем войдите здесь.",
+          invite
+            ? "Проверьте почту и подтвердите адрес по ссылке из письма. После входа мы сразу покажем приглашение."
+            : "Проверьте почту: подтвердите адрес по ссылке из письма, затем войдите здесь.",
         );
+      }
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -175,6 +187,7 @@ export function CloudAccount({
   }
   function switchMode(next: typeof mode) {
     setMode(next);
+    setLetterSent(false);
     setError("");
     setNotice("");
   }
@@ -354,6 +367,18 @@ export function CloudAccount({
         </>
       )}
       {notice ? <p role="status">{notice}</p> : null}
+      {letterSent ? (
+        <p className="muted">
+          Письма нет? Возможно, аккаунт с этим адресом уже есть.{" "}
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => switchMode("signin")}
+          >
+            Войти
+          </button>
+        </p>
+      ) : null}
       {error || account.error ? (
         <p className="form-error" role="alert">
           {error || account.error}

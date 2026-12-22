@@ -41,12 +41,15 @@ import {
   EmptyTrips,
   MoreMenu,
 } from "./workspace-dialogs";
+import { TrashDialog } from "./trash-dialog";
 import { useOfflineShell } from "./use-offline-shell";
 import { useSelfChoice } from "./use-self-choice";
 import { syncStatusText, useTripSync } from "./use-trip-sync";
 import { openDocument } from "@/lib/open-document";
 import { downloadBlob } from "@/lib/download";
 import { tripCalendar } from "@/lib/ics";
+import { documentCategory } from "@/lib/document-filter";
+import { TRASH_DAYS } from "@/lib/trip-trash";
 import type { TripRoom } from "@/lib/room-client";
 import { AtlasMap } from "./atlas-map";
 import {
@@ -60,13 +63,20 @@ import { atlasDate, initialAtlasDay } from "@/lib/atlas-day";
 type Tab = AtlasTab;
 type Editor =
   | { type: "trip"; item?: Trip }
-  | { type: "event"; item?: TripEvent; kind?: TripEvent["kind"] }
+  | {
+      type: "event";
+      item?: TripEvent;
+      kind?: TripEvent["kind"];
+      /** Link this document to the new event once it is saved. */
+      documentId?: string;
+    }
   | { type: "members" }
   | { type: "delete" }
   | { type: "about" }
   | { type: "account" }
   | { type: "more" }
   | { type: "save-copy" }
+  | { type: "trash" }
   | null;
 const errorText = (error: unknown) =>
   error instanceof Error
@@ -95,6 +105,8 @@ function TravelWorkspace() {
     loadTrips,
     saveTrip,
     removeTrip,
+    restoreFromTrash,
+    linkDocument,
     listDocuments,
     removeEvent,
     getRoomCopy,
@@ -266,13 +278,24 @@ function TravelWorkspace() {
       current.map((item) => (item.id === updated.id ? updated : item)),
     );
   }
-  async function saveEvent(item: TripEvent) {
+  async function saveEvent(item: TripEvent, documentId?: string) {
     if (!trip) return;
     await commit({
       ...trip,
       events: [...trip.events.filter((e) => e.id !== item.id), item],
     });
     setDate(item.date);
+    if (!documentId) return;
+    // The event is saved: a failed link must not make the form save it twice.
+    try {
+      await linkDocument(documentId, item.id);
+      await refreshDocuments();
+      setToast("Событие добавлено, документ прикреплён.");
+    } catch (e) {
+      setError(
+        `Событие добавлено, но документ не прикрепился. ${errorText(e)}`,
+      );
+    }
   }
   async function deleteEvent(id: string) {
     if (!trip) return;
@@ -388,10 +411,23 @@ function TravelWorkspace() {
         setDate(next ? initialAtlasDay(next) : "");
       }
       setEditor(null);
-      setToast("Поездка и её документы удалены с устройства");
+      setToast(
+        `Поездка удалена. Вернуть её можно ${TRASH_DAYS} дней: «Ещё» → «Недавно удалённые».`,
+      );
     } catch (e) {
       setError(errorText(e));
     }
+  }
+  async function restoreTrip(key: string) {
+    const restored = await exclusive(() => restoreFromTrash(key));
+    replaceTrip(restored);
+    selectTrip(restored);
+    setToast(`Поездка «${restored.title}» возвращена.`);
+  }
+  function showFile(documentId: string) {
+    void openDocument(() => storage.getDocument(documentId), "view").catch(
+      (e) => setError(errorText(e)),
+    );
   }
   /** Keep one own copy per shared room; saving again refreshes that copy. */
   async function saveRoomCopy(room: TripRoom): Promise<string> {
@@ -590,12 +626,7 @@ function TravelWorkspace() {
                 onEvent={editEvent}
                 onAddEvent={() => setEditor({ type: "event" })}
                 onDocuments={showDocuments}
-                onOpenDocument={(documentId) =>
-                  void openDocument(
-                    () => storage.getDocument(documentId),
-                    "view",
-                  ).catch((e) => setError(errorText(e)))
-                }
+                onOpenDocument={showFile}
               />
             ) : tab === "tickets" ? (
               <>
@@ -606,6 +637,7 @@ function TravelWorkspace() {
                   onEdit={editEvent}
                   onAdd={() => setEditor({ type: "event", kind: "flight" })}
                   onDocuments={showDocuments}
+                  onOpenDocument={showFile}
                 />
               </>
             ) : tab === "stays" ? (
@@ -617,6 +649,7 @@ function TravelWorkspace() {
                   onEdit={editEvent}
                   onAdd={() => setEditor({ type: "event", kind: "stay" })}
                   onDocuments={showDocuments}
+                  onOpenDocument={showFile}
                 />
               </>
             ) : tab === "people" ? (
@@ -648,6 +681,20 @@ function TravelWorkspace() {
                 operation={documentOperation}
                 queueBusy={queue.applying}
                 queueError={queue.queueError}
+                onShowAll={() => showDocuments()}
+                onAddManually={(document) => {
+                  const category = documentCategory(document, trip);
+                  setEditor({
+                    type: "event",
+                    documentId: document.id,
+                    kind:
+                      category === "tickets"
+                        ? "flight"
+                        : category === "stays"
+                          ? "stay"
+                          : undefined,
+                  });
+                }}
                 onPlan={(eventId) => {
                   const item = trip.events.find(
                     (event) => event.id === eventId,
@@ -679,6 +726,7 @@ function TravelWorkspace() {
             busy={busy}
             onCreate={() => setEditor({ type: "trip" })}
             onOpenCopy={() => pickFile(copyInput.current)}
+            onTrash={() => setEditor({ type: "trash" })}
           />
         )}
       </main>
@@ -802,6 +850,7 @@ function TravelWorkspace() {
             downloadCalendar();
           }}
           onOpenCopy={() => pickFile(copyInput.current)}
+          onTrash={() => setEditor({ type: "trash" })}
           onAbout={() => setEditor({ type: "about" })}
         />
       ) : null}
@@ -827,7 +876,7 @@ function TravelWorkspace() {
           date={selectedDate}
           item={editor.item}
           initialKind={editor.kind}
-          onSave={saveEvent}
+          onSave={(item) => saveEvent(item, editor.documentId)}
           onDelete={deleteEvent}
           onClose={() => setEditor(null)}
         />
@@ -845,6 +894,12 @@ function TravelWorkspace() {
           busy={busy}
           onClose={() => setEditor(null)}
           onConfirm={() => void deleteTrip()}
+        />
+      ) : editor?.type === "trash" ? (
+        <TrashDialog
+          busy={busy}
+          onRestore={restoreTrip}
+          onClose={() => setEditor(null)}
         />
       ) : editor?.type === "about" ? (
         <AboutDialog

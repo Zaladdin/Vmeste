@@ -3,19 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { WifiOff } from "lucide-react";
 import {
-  browserOnline,
+  accessBeforeCheck,
   checkAppUser,
-  storedOfflineUser,
-  type AppAccessMode,
+  type WorkspaceAccess,
 } from "@/lib/app-access";
 import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { AccountStorageProvider } from "./account-storage";
 import { SetNewPassword } from "./set-new-password";
-
-interface WorkspaceAccess {
-  userId: string;
-  mode: AppAccessMode;
-}
 
 const VERIFY_FAILED =
   "Не удалось подтвердить вход. Проверьте интернет и повторите проверку или войдите ещё раз.";
@@ -35,19 +29,19 @@ export function AppAccess({ children }: { children: ReactNode }) {
   }, [token]);
 
   useEffect(() => {
-    if (account.loading) return;
     let active = true;
     setFailure("");
     const currentToken = tokenRef.current;
-    if (!sessionUser || !currentToken) {
-      // An expired token cannot refresh without network, so no live session:
-      // reopen the saved account that was verified on this device before.
-      const unreachable = !browserOnline() || Boolean(account.error);
-      const offlineUser = unreachable ? storedOfflineUser() : null;
-      setAccess(offlineUser ? { userId: offlineUser, mode: "offline" } : null);
-      return;
-    }
-    setAccess((current) => (current?.userId === sessionUser ? current : null));
+    // Local data first: a weak network must not hide the plan.
+    setAccess((current) =>
+      accessBeforeCheck(
+        account.loading,
+        currentToken ? (sessionUser ?? null) : null,
+        current,
+        location,
+      ),
+    );
+    if (account.loading || !sessionUser || !currentToken) return;
     void checkAppUser(currentToken, sessionUser).then(
       (mode) => {
         if (active) setAccess({ userId: sessionUser, mode });
@@ -61,7 +55,7 @@ export function AppAccess({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [account.loading, account.error, sessionUser, retry]);
+  }, [account.loading, account.signOuts, sessionUser, retry]);
 
   const offline = access?.mode === "offline";
   useEffect(() => {
@@ -82,7 +76,7 @@ export function AppAccess({ children }: { children: ReactNode }) {
       </main>
     );
 
-  if (!account.loading && access)
+  if (access)
     return (
       <AccountStorageProvider key={access.userId} userId={access.userId}>
         {offline ? (

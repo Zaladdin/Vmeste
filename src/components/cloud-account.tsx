@@ -22,6 +22,8 @@ export function useCloudAccount() {
   const [error, setError] = useState("");
   /** Opened from a password reset email: a new password must be set first. */
   const [recovery, setRecovery] = useState(false);
+  /** Grows when the saved session is dropped, even if none was live. */
+  const [signOuts, setSignOuts] = useState(0);
   useEffect(() => {
     // Read before the SDK consumes and clears the link.
     if (isRecoveryLink(location.hash)) setRecovery(true);
@@ -35,7 +37,10 @@ export function useCloudAccount() {
       version++;
       if (active) {
         if (event === "PASSWORD_RECOVERY") setRecovery(true);
-        if (event === "SIGNED_OUT") setRecovery(false);
+        if (event === "SIGNED_OUT") {
+          setRecovery(false);
+          setSignOuts((count) => count + 1);
+        }
         setSession(current);
         setLoading(false);
         setError("");
@@ -68,6 +73,7 @@ export function useCloudAccount() {
     error,
     configured: CLOUD_CONFIGURED,
     recovery,
+    signOuts,
     finishRecovery: () => setRecovery(false),
   };
 }

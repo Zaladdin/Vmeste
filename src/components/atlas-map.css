@@ -267,8 +267,9 @@
   position: absolute;
   z-index: 550;
   top: calc(var(--atlas-map-tools-top, 100px) + 54px);
-  left: 16px;
-  max-width: min(340px, calc(100% - 32px));
+  /* Right of the zoom buttons. */
+  left: 68px;
+  max-width: min(340px, calc(100% - 84px));
   padding: 10px 12px;
   background: var(--bg);
   border: 1px solid var(--line-strong);

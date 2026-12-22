@@ -1234,6 +1234,17 @@ p {
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
+.zone-fix {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
 .form-more {
   display: grid;
   gap: 14px;

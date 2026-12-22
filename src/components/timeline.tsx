@@ -25,6 +25,8 @@ import {
   type TripEvent,
   type StoredDocument,
 } from "@/lib/model";
+import { OpenEventDocuments } from "./event-documents";
+
 const EVENT_MENU = "details.atlas-event-menu";
 
 /** One event menu at a time; a tap elsewhere or Escape closes it. */
@@ -75,6 +77,7 @@ export function Timeline({
   onEdit,
   onAdd,
   onDocuments,
+  onOpenDocument,
   compact = false,
 }: {
   trip: Trip;
@@ -83,6 +86,7 @@ export function Timeline({
   onEdit: (item: TripEvent) => void;
   onAdd: () => void;
   onDocuments: (eventId: string) => void;
+  onOpenDocument: (documentId: string) => void;
   compact?: boolean;
 }) {
   useEventMenus();
@@ -160,7 +164,7 @@ export function Timeline({
                 ? "Открыть билет"
                 : item.kind === "stay"
                   ? "Бронь"
-                  : `Документы · ${docs.length}`;
+                  : "Документы";
             return (
               <article
                 className={`event-row event-${item.kind}`}
@@ -246,18 +250,21 @@ export function Timeline({
                   ) : null}
                   <div className="atlas-event-actions">
                     {docs.length ? (
-                      <button
+                      <OpenEventDocuments
+                        documents={docs}
+                        label={documentLabel}
+                        eventTitle={item.title}
                         className={`atlas-document-action ${item.kind === "flight" || item.kind === "transport" ? "is-ticket" : ""}`}
-                        aria-label={`${documentLabel}: ${item.title}`}
-                        onClick={() => onDocuments(item.id)}
-                      >
-                        {item.kind === "flight" || item.kind === "transport" ? (
-                          <Ticket size={18} aria-hidden="true" />
-                        ) : (
-                          <Paperclip size={17} aria-hidden="true" />
-                        )}
-                        {documentLabel}
-                      </button>
+                        icon={
+                          item.kind === "flight" ||
+                          item.kind === "transport" ? (
+                            <Ticket size={18} aria-hidden="true" />
+                          ) : (
+                            <Paperclip size={17} aria-hidden="true" />
+                          )
+                        }
+                        onOpenDocument={onOpenDocument}
+                      />
                     ) : null}
                     {item.location ? (
                       <a

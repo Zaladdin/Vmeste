@@ -86,6 +86,7 @@ export function PlanPanel({
         onEdit={onEvent}
         onAdd={onAddEvent}
         onDocuments={onDocuments}
+        onOpenDocument={onOpenDocument}
       />
     </>
   );

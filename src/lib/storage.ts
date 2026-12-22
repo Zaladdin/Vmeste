@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { openDB, type IDBPDatabase } from "idb";
 import { RECOGNITION_RETRY_DELAY_MS } from "./recognition-common";
 import {
   documentPeople,
@@ -9,6 +9,7 @@ import {
 } from "./document-people";
 import {
   parseTrip,
+  linkedEventIds,
   validateDocument,
   type Trip,
   type StoredDocument,
@@ -31,13 +32,17 @@ import {
   type RecognitionResult,
 } from "./recognition";
 import { parseCityDirectory, type CityDirectory } from "./cities";
+import {
+  PEOPLE_DIRECTORY_KEY,
+  ROOM_COPIES_KEY,
+  SELF_CHOICES_KEY,
+  type VmesteDatabase,
+} from "./storage-schema";
+import { createTripTrash, moveTripToTrash } from "./trip-trash";
 
 const REMEMBERED_PLACES_KEY = "remembered-places";
-const ROOM_COPIES_KEY = "room-copies";
-const SELF_CHOICES_KEY = "self-choices";
 const BACKUPS_KEY = "backups";
 const SYNC_STATE_KEY = "sync-state";
-const PEOPLE_DIRECTORY_KEY = "people-directory";
 const PEOPLE_SYNC_KEY = "people-sync-state";
 const CITY_DIRECTORY_KEY = "city-directory";
 
@@ -78,17 +83,6 @@ export class TripConflictError extends Error {
 /** Every stored write bumps the revision so stale copies cannot overwrite it. */
 function nextRevision(updated: Trip, current: Trip | undefined): Trip {
   return { ...updated, revision: (current?.revision ?? 0) + 1 };
-}
-
-interface VmesteDatabase extends DBSchema {
-  trips: { key: string; value: Trip };
-  /** "initialized" flag and remembered map points (see atlas-map). */
-  settings: { key: string; value: boolean | Record<string, unknown> };
-  documents: {
-    key: string;
-    value: StoredDocument;
-    indexes: { "by-trip": string };
-  };
 }
 
 export type DocumentPeopleSelection = {
@@ -132,7 +126,11 @@ export function createAccountStorage(userId: string) {
     return connection;
   }
 
+  const { purgeExpiredTrash, ...trash } = createTripTrash(database);
+
   async function initializeTrips(): Promise<Trip[]> {
+    // Cleaning old entries must never stop the trips from opening.
+    await purgeExpiredTrash().catch(() => undefined);
     const db = await database();
     const transaction = db.transaction(["trips", "settings"], "readwrite");
     void transaction.done.catch(() => undefined);
@@ -786,13 +784,19 @@ export function createAccountStorage(userId: string) {
     }
   }
 
-  /** Delete for sync, only if the trip was not edited since sync saw it. */
+  /**
+   * Delete for sync, only if the trip was not edited since sync saw it. The
+   * trip and its files go to this device's trash, like a local deletion.
+   */
   async function removeTripIfUnchanged(
     id: string,
     expected: number,
   ): Promise<void> {
     const db = await database();
-    const transaction = db.transaction(["trips", "documents"], "readwrite");
+    const transaction = db.transaction(
+      ["trips", "documents", "settings"],
+      "readwrite",
+    );
     void transaction.done.catch(() => undefined);
     const current = await transaction.objectStore("trips").get(id);
     if (current && (current.revision ?? 0) !== expected) {
@@ -800,25 +804,19 @@ export function createAccountStorage(userId: string) {
       await transaction.done.catch(() => undefined);
       throw new LocalChangedError();
     }
-    const documents = transaction.objectStore("documents");
-    const keys = await documents.index("by-trip").getAllKeys(id);
-    await Promise.all([
-      transaction.objectStore("trips").delete(id),
-      ...keys.map((key) => documents.delete(key)),
-    ]);
+    await moveTripToTrash(transaction, id);
     await transaction.done;
   }
 
+  /** Move the trip and its files to this device's trash. */
   async function removeTrip(id: string): Promise<void> {
     const db = await database();
-    const transaction = db.transaction(["trips", "documents"], "readwrite");
+    const transaction = db.transaction(
+      ["trips", "documents", "settings"],
+      "readwrite",
+    );
     void transaction.done.catch(() => undefined);
-    const documents = transaction.objectStore("documents");
-    const keys = await documents.index("by-trip").getAllKeys(id);
-    await Promise.all([
-      transaction.objectStore("trips").delete(id),
-      ...keys.map((key) => documents.delete(key)),
-    ]);
+    await moveTripToTrash(transaction, id);
     await transaction.done;
   }
 
@@ -893,6 +891,27 @@ export function createAccountStorage(userId: string) {
       throw error;
     }
     await transaction.objectStore("documents").put(document);
+    await transaction.done;
+  }
+
+  /** Attach a stored document to one more event of its trip. */
+  async function linkDocument(id: string, eventId: string): Promise<void> {
+    const db = await database();
+    const transaction = db.transaction(["trips", "documents"], "readwrite");
+    void transaction.done.catch(() => undefined);
+    const documents = transaction.objectStore("documents");
+    const document = await documents.get(id);
+    if (!document) throw new Error("Документ не найден на этом устройстве.");
+    const linked: StoredDocument = {
+      ...document,
+      eventId: document.eventId ?? eventId,
+      eventIds: [...new Set([...linkedEventIds(document), eventId])],
+    };
+    assertDocumentLinks(
+      await transaction.objectStore("trips").get(document.tripId),
+      linked,
+    );
+    await documents.put(linked);
     await transaction.done;
   }
 
@@ -1318,7 +1337,9 @@ export function createAccountStorage(userId: string) {
     restoreTripCopy,
     removeTrip,
     removeTripIfUnchanged,
+    ...trash,
     saveDocument,
+    linkDocument,
     listDocuments,
     getDocument,
     removeDocument,

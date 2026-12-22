@@ -20,6 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import type { Trip } from "@/lib/model";
+import { TRASH_DAYS } from "@/lib/trip-trash";
 import type { AtlasTab } from "./atlas-chrome";
 import { CloudAccount, useCloudAccount } from "./cloud-account";
 import { Dialog } from "./dialog";
@@ -47,6 +48,7 @@ export function MoreMenu({
   onSaveCopy,
   onExportCalendar,
   onOpenCopy,
+  onTrash,
   onAbout,
 }: {
   trip?: Trip;
@@ -72,6 +74,7 @@ export function MoreMenu({
   onSaveCopy: () => void;
   onExportCalendar: () => void;
   onOpenCopy: () => void;
+  onTrash: () => void;
   onAbout: () => void;
 }) {
   return (
@@ -110,66 +113,79 @@ export function MoreMenu({
             </button>
           </>
         ) : null}
-        <p className="atlas-menu-group">Копии и данные</p>
-        {trip ? (
-          <>
-            <button
-              disabled={busy}
-              onClick={onSaveCopy}
-              className={backupNeeded ? "needs-attention" : undefined}
-            >
-              <Download size={20} />
-              Сохранить копию
-              {backupNeeded ? (
-                <span className="atlas-menu-count">пора</span>
-              ) : null}
-            </button>
-            <button onClick={onExportCalendar}>
-              <CalendarPlus size={20} />
-              {onlyMine ? "Мои события в календарь" : "Добавить в календарь"}
-            </button>
-          </>
-        ) : null}
-        <button disabled={busy} onClick={onOpenCopy}>
-          <Upload size={20} />
-          Открыть копию
-        </button>
-        <button onClick={onAbout}>
-          <CircleHelp size={20} />
-          Где хранятся мои данные
-        </button>
-        <p className="atlas-menu-group">Все поездки</p>
-        <button onClick={onNewTrip}>
-          <Luggage size={20} />
-          Новая поездка
-        </button>
-        <button onClick={onPeople}>
-          <Contact size={20} />
-          Все участники
-        </button>
-        <button onClick={onCities}>
-          <Building2 size={20} />
-          Города
-        </button>
-        <button onClick={onGroup}>
-          <UsersRound size={20} />
-          Обзор группы
-        </button>
-        <button onClick={onRooms}>
-          <Users size={20} />
-          Комнаты и приглашения
-        </button>
+        <details className="atlas-menu-more" open={!trip}>
+          <summary className="atlas-menu-group">
+            Копии и данные
+            {backupNeeded ? (
+              <span className="atlas-menu-count">пора сохранить</span>
+            ) : null}
+          </summary>
+          {trip ? (
+            <>
+              <button
+                disabled={busy}
+                onClick={onSaveCopy}
+                className={backupNeeded ? "needs-attention" : undefined}
+              >
+                <Download size={20} />
+                Сохранить копию
+                {backupNeeded ? (
+                  <span className="atlas-menu-count">пора</span>
+                ) : null}
+              </button>
+              <button onClick={onExportCalendar}>
+                <CalendarPlus size={20} />
+                {onlyMine ? "Мои события в календарь" : "Добавить в календарь"}
+              </button>
+            </>
+          ) : null}
+          <button disabled={busy} onClick={onOpenCopy}>
+            <Upload size={20} />
+            Открыть копию
+          </button>
+          <button onClick={onAbout}>
+            <CircleHelp size={20} />
+            Где хранятся мои данные
+          </button>
+          <p className="atlas-storage-note">
+            <Laptop size={16} />
+            {syncText
+              ? `${syncText} Оригиналы документов хранятся в этом браузере. `
+              : "План и оригиналы документов хранятся в этом браузере. "}
+            {backupText ? `${backupText} ` : ""}
+            {offlineReady
+              ? "Оболочка приложения сохранена. Для проверки входа и карты нужен интернет."
+              : "Сохраните резервную копию перед сменой устройства."}
+          </p>
+        </details>
+        <details className="atlas-menu-more" open={!trip}>
+          <summary className="atlas-menu-group">Все поездки</summary>
+          <button onClick={onNewTrip}>
+            <Luggage size={20} />
+            Новая поездка
+          </button>
+          <button onClick={onPeople}>
+            <Contact size={20} />
+            Все участники
+          </button>
+          <button onClick={onCities}>
+            <Building2 size={20} />
+            Города
+          </button>
+          <button onClick={onGroup}>
+            <UsersRound size={20} />
+            Обзор группы
+          </button>
+          <button onClick={onRooms}>
+            <Users size={20} />
+            Комнаты и приглашения
+          </button>
+          <button onClick={onTrash}>
+            <Trash2 size={20} />
+            Недавно удалённые
+          </button>
+        </details>
       </div>
-      <p className="atlas-storage-note">
-        <Laptop size={16} />
-        {syncText
-          ? `${syncText} Оригиналы документов хранятся в этом браузере. `
-          : "План и оригиналы документов хранятся в этом браузере. "}
-        {backupText ? `${backupText} ` : ""}
-        {offlineReady
-          ? "Оболочка приложения сохранена. Для проверки входа и карты нужен интернет."
-          : "Сохраните резервную копию перед сменой устройства."}
-      </p>
     </Dialog>
   );
 }
@@ -220,8 +236,9 @@ export function DeleteTripDialog({
   return (
     <Dialog title="Удалить поездку?" onClose={onClose}>
       <p className="muted">
-        «{trip.title}», все события и прикреплённые файлы будут удалены из этого
-        браузера. Это действие нельзя отменить.
+        «{trip.title}» удалится на всех ваших устройствах вместе с событиями и
+        файлами. Вернуть её можно {TRASH_DAYS} дней: «Ещё» → «Недавно
+        удалённые».
       </p>
       <div className="form-actions">
         <button className="button secondary" onClick={onClose} disabled={busy}>
@@ -317,6 +334,11 @@ export function AboutDialog({
           «Ещё» → «Сохранить копию». Полная копия содержит поездку и оригиналы
           документов, план — только события, участников и расходы.
         </dd>
+        <dt>Удалённые поездки</dt>
+        <dd>
+          Хранятся на этом устройстве вместе с файлами {TRASH_DAYS} дней: «Ещё»
+          → «Недавно удалённые».
+        </dd>
         <dt>Без интернета</dt>
         <dd>
           {offlineReady
@@ -337,11 +359,13 @@ export function EmptyTrips({
   busy,
   onCreate,
   onOpenCopy,
+  onTrash,
 }: {
   failed: boolean;
   busy: boolean;
   onCreate: () => void;
   onOpenCopy: () => void;
+  onTrash: () => void;
 }) {
   return (
     <div className="empty-trips">
@@ -363,6 +387,10 @@ export function EmptyTrips({
       <button className="text-button" disabled={busy} onClick={onOpenCopy}>
         <FolderOpen size={16} />
         Открыть сохранённую копию
+      </button>
+      <button className="text-button" disabled={busy} onClick={onTrash}>
+        <Trash2 size={16} />
+        Недавно удалённые
       </button>
     </div>
   );

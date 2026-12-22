@@ -56,6 +56,24 @@ beforeEach(() => {
     from: () => chain,
   });
 });
+describe("sign-in refresh", () => {
+  it("treats a rate-limited refresh as temporary, other answers as they are", async () => {
+    const { getCloudClient } = await import("./cloud-client");
+    getCloudClient();
+    const send = mocks.create.mock.calls[0][2].global.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 429 })),
+    );
+    try {
+      const token = "https://test.supabase.co/auth/v1/token?grant_type=";
+      expect((await send(`${token}refresh_token`)).status).toBe(503);
+      expect((await send(`${token}password`)).status).toBe(429);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 describe("private cloud queue client", () => {
   it("expires worker availability rather than promising an offline computer is ready", async () => {
     const { workerIsFresh } = await import("./cloud-client");

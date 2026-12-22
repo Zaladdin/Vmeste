@@ -30,6 +30,7 @@ import { MemberEventsDialog } from "./member-events-dialog";
 import { PeopleDuplicates } from "./people-duplicates";
 import { zoneCity } from "@/lib/time-zones";
 import { countOf } from "@/lib/plural";
+import { OpenEventDocuments } from "./event-documents";
 
 type SectionProps = {
   trip: Trip;
@@ -37,6 +38,7 @@ type SectionProps = {
   onEdit: (event: TripEvent) => void;
   onAdd: () => void;
   onDocuments: (eventId?: string) => void;
+  onOpenDocument: (documentId: string) => void;
 };
 
 function initials(name: string): string {
@@ -170,21 +172,34 @@ function DocumentStub({
   event,
   documents,
   onDocuments,
-}: Pick<SectionProps, "documents" | "onDocuments"> & { event: TripEvent }) {
-  const count = documents.filter((doc) =>
+  onOpenDocument,
+}: Pick<SectionProps, "documents" | "onDocuments" | "onOpenDocument"> & {
+  event: TripEvent;
+}) {
+  const linked = documents.filter((doc) =>
     linkedEventIds(doc).includes(event.id),
-  ).length;
+  );
   return (
     <div className="booking-document">
       <FileText size={32} strokeWidth={1.6} aria-hidden="true" />
-      <span>{count ? "Документы" : "Документ"}</span>
-      <button
-        className="button secondary"
-        onClick={() => onDocuments(event.id)}
-        aria-label={`${count ? "Открыть документы" : "Прикрепить документ"}: ${event.title}`}
-      >
-        {count ? "Открыть" : "Прикрепить"}
-      </button>
+      <span>{linked.length > 1 ? "Документы" : "Документ"}</span>
+      {linked.length ? (
+        <OpenEventDocuments
+          documents={linked}
+          label="Открыть"
+          eventTitle={event.title}
+          className="button secondary"
+          onOpenDocument={onOpenDocument}
+        />
+      ) : (
+        <button
+          className="button secondary"
+          onClick={() => onDocuments(event.id)}
+          aria-label={`Прикрепить документ: ${event.title}`}
+        >
+          Прикрепить
+        </button>
+      )}
     </div>
   );
 }
@@ -236,6 +251,7 @@ export function Tickets({
   onEdit,
   onAdd,
   onDocuments,
+  onOpenDocument,
 }: SectionProps) {
   const events = ordered(
     trip.events.filter(
@@ -336,6 +352,7 @@ export function Tickets({
                   event={event}
                   documents={documents}
                   onDocuments={onDocuments}
+                  onOpenDocument={onOpenDocument}
                 />
                 <PeopleStrip trip={trip} event={event} label="Пассажиры" />
               </article>
@@ -359,6 +376,7 @@ export function Accommodation({
   onEdit,
   onAdd,
   onDocuments,
+  onOpenDocument,
 }: SectionProps) {
   const events = ordered(trip.events.filter((event) => event.kind === "stay"));
   return (
@@ -442,6 +460,7 @@ export function Accommodation({
                 event={event}
                 documents={documents}
                 onDocuments={onDocuments}
+                onOpenDocument={onOpenDocument}
               />
               <PeopleStrip trip={trip} event={event} label="Гости" />
             </article>

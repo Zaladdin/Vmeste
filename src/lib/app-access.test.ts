@@ -9,6 +9,7 @@ vi.mock("./cloud-client", () => ({
   AUTH_STORAGE_KEY: "vmeste-cloud-auth",
 }));
 import {
+  accessBeforeCheck,
   checkAppUser,
   forgetVerifiedUser,
   rememberVerifiedUser,
@@ -134,5 +135,76 @@ describe("stored offline user", () => {
     });
     expect(storedOfflineUser()).toBeNull();
     expect(() => rememberVerifiedUser("owner")).not.toThrow();
+  });
+});
+
+describe("opening local data before the check finishes", () => {
+  const plain = { hash: "", search: "" };
+  it("opens the remembered account at once while the session is restored", () => {
+    rememberVerifiedUser("owner");
+    storeSession("owner");
+    expect(accessBeforeCheck(true, null, null, plain)).toEqual({
+      userId: "owner",
+      mode: "checking",
+    });
+  });
+  it("stays open when the network fails and the session is kept", () => {
+    rememberVerifiedUser("owner");
+    storeSession("owner");
+    expect(accessBeforeCheck(false, null, null, plain)).toEqual({
+      userId: "owner",
+      mode: "offline",
+    });
+  });
+  it("closes after a sign-out, which removes the saved session", () => {
+    rememberVerifiedUser("owner");
+    expect(
+      accessBeforeCheck(
+        false,
+        null,
+        { userId: "owner", mode: "verified" },
+        plain,
+      ),
+    ).toBeNull();
+  });
+  it("keeps the open account during a recheck, never another one's", () => {
+    const open = { userId: "owner", mode: "offline" as const };
+    expect(accessBeforeCheck(false, "owner", open, plain)).toBe(open);
+    expect(accessBeforeCheck(false, "other", open, plain)).toBeNull();
+  });
+  it("waits for the check when the page was opened from a sign-in link", () => {
+    rememberVerifiedUser("owner");
+    storeSession("owner");
+    for (const link of [
+      { hash: "#access_token=a&type=recovery", search: "" },
+      { hash: "", search: "?code=abc" },
+    ])
+      expect(accessBeforeCheck(true, null, null, link)).toBeNull();
+  });
+});
+
+describe("temporary server answers", () => {
+  it.each([429, 500])(
+    "keeps local data open after status %i",
+    async (status) => {
+      rememberVerifiedUser("owner");
+      getUser.mockResolvedValue({
+        data: { user: null },
+        error: Object.assign(new Error("busy"), { status }),
+      });
+      await expect(checkAppUser("token", "owner", true)).resolves.toBe(
+        "offline",
+      );
+    },
+  );
+  it("closes when the server rejects the session", async () => {
+    rememberVerifiedUser("owner");
+    getUser.mockResolvedValue({
+      data: { user: null },
+      error: Object.assign(new Error("bad jwt"), { status: 403 }),
+    });
+    await expect(checkAppUser("token", "owner", true)).rejects.toThrow(
+      /подтвердить вход/,
+    );
   });
 });

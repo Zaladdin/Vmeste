@@ -803,7 +803,7 @@ function TravelWorkspace() {
                 trip={trip}
                 documents={documents}
                 onPeopleApplied={async (_updated, merged) => {
-                  if (merged && expenseRoom.book.items.length)
+                  if (merged && expenseRoom.status !== "none")
                     await expenseRoom.change((book) =>
                       movePerson(
                         book,

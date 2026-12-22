@@ -184,7 +184,13 @@ begin
   if not found or not exists(select 1 from public.trip_room_members where room_id=p_room_id and user_id=actor)
   then raise exception 'ROOM_NOT_FOUND'; end if;
   select * into existing from public.trip_room_expenses where room_id=p_room_id and id=p_id;
-  if existing.id is null then return; end if;
+  if existing.id is null then
+    -- A slow "add" of the same phone may still be on its way.
+    if p_expected_revision=0 and char_length(p_id) between 1 and 100 then
+      insert into vmeste_private.trip_room_expense_deleted(room_id,id) values(p_room_id,p_id) on conflict do nothing;
+    end if;
+    return;
+  end if;
   if existing.created_by<>actor and not vmeste_private.room_is_manager(p_room_id,actor)
   then raise exception 'ROOM_EXPENSE_FORBIDDEN'; end if;
   if existing.revision is distinct from p_expected_revision

@@ -717,6 +717,24 @@ export function createAccountStorage(userId: string) {
     return parseBook(await db.get("settings", `${EXPENSE_BOOK_KEY}${roomId}`));
   }
 
+  /** Rooms with expenses entered here that the server has not got yet. */
+  async function getUnsentExpenseRooms(): Promise<string[]> {
+    const db = await database();
+    const keys = await db.getAllKeys(
+      "settings",
+      IDBKeyRange.bound(EXPENSE_BOOK_KEY, `${EXPENSE_BOOK_KEY}\uffff`),
+    );
+    const rooms = keys.map((key) => key.slice(EXPENSE_BOOK_KEY.length));
+    const books = await Promise.all(rooms.map(getExpenseBook));
+    return rooms.filter(
+      (_, index) =>
+        !books[index].gone &&
+        books[index].pending.some(
+          (op) => !op.problem || op.problem === "invalid",
+        ),
+    );
+  }
+
   /** Read, change and write in one step: other tabs and rounds do the same. */
   async function updateExpenseBook(
     roomId: string,
@@ -1370,6 +1388,7 @@ export function createAccountStorage(userId: string) {
     getSeenPlan,
     setSeenPlan,
     getExpenseBook,
+    getUnsentExpenseRooms,
     updateExpenseBook,
     getSelfChoice,
     setSelfChoice,

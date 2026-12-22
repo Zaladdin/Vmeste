@@ -40,7 +40,10 @@ interface State {
 }
 type ExpenseStorage = Pick<
   AccountStorage,
-  "getTripRooms" | "getExpenseBook" | "updateExpenseBook"
+  | "getTripRooms"
+  | "getExpenseBook"
+  | "getUnsentExpenseRooms"
+  | "updateExpenseBook"
 >;
 
 const failureStatus = (error: unknown): SharedStatus =>
@@ -100,7 +103,6 @@ export function useSharedExpenses({
       );
     function show(rooms: RoomBook[], status: SharedStatus) {
       const live = busiest(rooms.filter(({ book }) => !book.gone));
-      waiting = Boolean(live?.book.pending.some((op) => !op.problem));
       if (!alive) return;
       setState({
         tripId: tripId!,
@@ -108,6 +110,22 @@ export function useSharedExpenses({
         status: live ? status : "none",
         closed: rooms.filter(({ book }) => book.gone && keptRows(book).length),
       });
+    }
+    const exchange = (roomId: string) =>
+      inTurn(roomId, () =>
+        syncExpenses(userId, roomId, (change) =>
+          storage.updateExpenseBook(roomId, change),
+        ),
+      );
+    /** Entries of trips that are not open must reach the friends too. */
+    async function sendOthers(open: Set<string>) {
+      if (navigator.onLine)
+        for (const roomId of await storage.getUnsentExpenseRooms())
+          if (!open.has(roomId))
+            await exchange(roomId).catch(() => {
+              /* Stays queued for the next round. */
+            });
+      waiting = (await storage.getUnsentExpenseRooms()).length > 0;
     }
     async function look() {
       const known = await read();
@@ -120,17 +138,14 @@ export function useSharedExpenses({
         for (const { roomId } of known) {
           if (gone.has(roomId)) continue;
           try {
-            const book = await inTurn(roomId, () =>
-              syncExpenses(userId, roomId, (change) =>
-                storage.updateExpenseBook(roomId, change),
-              ),
-            );
+            const book = await exchange(roomId);
             if (book.gone) gone.add(roomId);
           } catch (error) {
             status = failureStatus(error);
           }
         }
       show(await read(), status);
+      await sendOthers(new Set(known.map(({ roomId }) => roomId)));
     }
     async function run() {
       if (running) {

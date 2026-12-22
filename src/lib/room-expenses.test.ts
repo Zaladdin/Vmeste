@@ -5,12 +5,14 @@ import {
   bookRows,
   canChange,
   discardChange,
+  EMPTY_BOOK,
   keepExpenses,
   keptRows,
   movePerson,
   parseBook,
   queueDelete,
   queueSave,
+  refuseChange,
   retryChange,
   type ExpenseBook,
   type ServerExpense,
@@ -257,6 +259,23 @@ describe("a form that stays open while others change the list", () => {
     expect(server.items.get("dinner")?.expense.amount).toBe(7000);
     expect(bookProblems(await phone.book())[0].problem).toBe("conflict");
   });
+  it("asks about a change hidden under one's own unsent text", async () => {
+    const { phone, other } = await opened();
+    await other.update((book) => queueSave(book, { ...dinner, amount: 7000 }));
+    await other.sync();
+    await phone.update((book) => queueSave(book, { ...dinner, amount: 6100 }));
+    const book = await phone.book();
+    // The list came, the change has not been sent yet, and the form is opened.
+    const [seen] = bookRows({
+      ...book,
+      items: [...server.items.values()],
+    });
+    expect(seen).toMatchObject({ revision: 1, expense: { amount: 6100 } });
+    await phone.sync();
+    await phone.update((b) => queueSave(b, { ...dinner, amount: 6200 }, seen));
+    await phone.sync();
+    expect(server.items.get("dinner")?.expense.amount).toBe(7000);
+  });
   it("does not bring back a deleted expense unless asked to", async () => {
     const { phone, other, seen } = await opened();
     await other.update((book) => queueDelete(book, "dinner"));
@@ -273,7 +292,106 @@ describe("a form that stays open while others change the list", () => {
   });
 });
 
+describe("lost answers and repeated marks", () => {
+  it("does not call one's own lost change somebody else's", async () => {
+    const me = device(organizer);
+    await me.update((book) => queueSave(book, dinner));
+    await me.sync();
+    await me.update((book) => queueSave(book, { ...dinner, amount: 2000 }));
+    server.loseAnswer = true;
+    await expect(me.sync()).rejects.toThrow();
+    server.loseAnswer = false;
+    await me.update((book) => queueSave(book, { ...dinner, amount: 3000 }));
+    await me.sync();
+    expect(server.items.get("dinner")?.expense.amount).toBe(3000);
+    expect((await me.book()).pending).toEqual([]);
+  });
+  it("does not add a second repayment marked over another list", async () => {
+    const [anna, me] = [device(friend), device(organizer)];
+    await me.update((book) => queueSave(book, dinner));
+    await me.sync();
+    await anna.sync();
+    const [debt] = settleUp([dinner]);
+    const first = await repayment(debt, [dinner], "2027-05-12");
+    await anna.update((book) => queueSave(book, first));
+    await anna.sync();
+    // The organizer's list had one more entry when they marked the same debt.
+    const second = { ...first, id: "repaid-other" };
+    await me.update((book) => queueSave(book, second));
+    await me.sync();
+    expect(bookProblems(await me.book())[0].problem).toBe("settled");
+    expect(server.items.size).toBe(2);
+    await me.update((book) => retryChange(book, second.id));
+    await me.sync();
+    expect(server.items.size).toBe(3);
+  });
+  it("ignores other currencies when it names a repayment", async () => {
+    const [debt] = settleUp([dinner]);
+    const taxi = { ...dinner, id: "taxi", currency: "USD" };
+    const ids = await Promise.all(
+      [[dinner], [dinner, taxi]].map((list) =>
+        repayment(debt, list, "2027-05-12").then((entry) => entry.id),
+      ),
+    );
+    expect(ids[0]).toBe(ids[1]);
+  });
+  it("repeats a deleted repayment under one id on every phone", () => {
+    const entry: Expense = { ...dinner, id: "repaid-1", kind: "repayment" };
+    const queued = queueSave(EMPTY_BOOK, entry);
+    const refused = refuseChange(queued, queued.pending[0], "conflict");
+    expect(retryChange(refused, entry.id).pending[0].id).toBe("repaid-1-again");
+  });
+  it("withdraws an entry that the server may be accepting right now", async () => {
+    const me = device(organizer);
+    await me.update((book) => queueSave(book, { ...dinner, paidBy: "new" }));
+    await me.sync();
+    server.people.add("new");
+    server.loseAnswer = true;
+    await expect(me.sync()).rejects.toThrow();
+    server.loseAnswer = false;
+    expect(server.items.size).toBe(1);
+    await me.update((book) => discardChange(book, "dinner"));
+    expect(bookRows(await me.book())).toEqual([]);
+    await me.sync();
+    expect(server.items.size).toBe(0);
+  });
+});
+
 describe("special cases", () => {
+  it("finds unsent entries of trips that are not open", async () => {
+    const storage = createAccountStorage(crypto.randomUUID());
+    await storage.updateExpenseBook("room-a", (b) => queueSave(b, dinner));
+    await storage.updateExpenseBook("room-b", (b) => ({ ...b, version: 1 }));
+    expect(await storage.getUnsentExpenseRooms()).toEqual(["room-a"]);
+  });
+  it("keeps the queue even when the list outgrows the server's limit", () => {
+    const item: ServerExpense = {
+      expense: dinner,
+      people: {},
+      created_by: organizer,
+      author: null,
+      revision: 1,
+    };
+    const book = queueSave(
+      { ...EMPTY_BOOK, items: Array.from({ length: 1001 }, () => item) },
+      { ...dinner, id: "waiting" },
+    );
+    expect(parseBook(book).pending).toHaveLength(1);
+  });
+  it("cleans titles the database would refuse", () => {
+    const title = "Обед\u0000 \ud83c";
+    const [op] = queueSave(EMPTY_BOOK, { ...dinner, title }).pending;
+    expect(op.expense?.title).toBe("Обед");
+  });
+  it("keeps a refused entry through a merge of people", () => {
+    const queued = queueSave(EMPTY_BOOK, { ...dinner, paidBy: "anna-2" });
+    const refused = refuseChange(queued, queued.pending[0], "conflict");
+    const [op] = movePerson(refused, "anna", ["anna-2"], organizer).pending;
+    expect(op).toMatchObject({
+      problem: "conflict",
+      expense: { paidBy: "anna" },
+    });
+  });
   it("never stores an entry it could not read back", async () => {
     const me = device(organizer);
     await me.update((book) => queueSave(book, dinner));

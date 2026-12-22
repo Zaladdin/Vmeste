@@ -114,6 +114,9 @@ select pg_temp.expect_error(format('select public.save_trip_room_expense(%L,%L,1
 
 select pg_temp.expect_error(format('select public.save_trip_room_expense(%L,%L,0)',:'room_id',:'taxi'),'ROOM_CONFLICT');
 
+select public.delete_trip_room_expense(:'room_id','late',0);
+select pg_temp.expect_error(format('select public.save_trip_room_expense(%L,%L,0)',:'room_id',:'taxi'::jsonb||'{"id":"late"}'),'ROOM_CONFLICT');
+
 -- A new name of the author reaches everybody.
 select public.list_trip_room_expenses(:'room_id')->>'version' as named \gset
 select public.set_trip_room_display_name(:'room_id','Alex');

@@ -36,6 +36,8 @@ const PROBLEM_TEXT: Record<ExpenseProblem, string> = {
     "Чужой расход могут менять только организатор и администраторы комнаты.",
   invalid:
     "В расходе есть человек, которого нет в общем плане. Отправим, как только он там появится.",
+  settled:
+    "Похоже, этот долг уже закрыли: возврат мог отметить другой участник.",
   limit: "В поездке уже 1000 общих расходов — это предел.",
 };
 const messageOf = (error: unknown) =>
@@ -211,19 +213,34 @@ export function Expenses({
         row?.people[id] ??
         rows.find((item) => item.people[id])?.people[id] ??
         "Участник");
+  const titleOf = (id: string) => {
+    const expense = confirmed.get(id);
+    return expense
+      ? `${expense.title}, ${formatMoney(expense.amount, expense.currency)}`
+      : "расход";
+  };
   const isNew = (id: string) =>
     !book.items.some((item) => item.expense.id === id);
-  const confirmed = new Set(book.items.map((item) => item.expense.id));
+  const confirmed = new Map(
+    book.items.map((item) => [item.expense.id, item.expense]),
+  );
   const duplicates = (trip.expenses ?? [])
     .filter((expense) => confirmed.has(expense.id))
     .map((expense) => expense.id)
     .join();
   // Sharing was interrupted half-way: the shared entry is the real one, and the
-  // old private copy would come back once somebody deletes it.
+  // old private copy would come back once somebody deletes it. A copy that was
+  // edited on another device stays as an entry of its own.
   useEffect(() => {
     if (duplicates)
       onSave(
-        (trip.expenses ?? []).filter((item) => !confirmed.has(item.id)),
+        (trip.expenses ?? []).flatMap((item) => {
+          const common = confirmed.get(item.id);
+          if (!common) return [item];
+          return canonicalJson(common) === canonicalJson(item)
+            ? []
+            : [{ ...item, id: crypto.randomUUID() }];
+        }),
       ).catch(() => {
         /* Something else is being saved: tried again on the next change. */
       });
@@ -341,12 +358,16 @@ export function Expenses({
             <strong>
               {op.expense
                 ? `Не отправлено: ${op.expense.title}, ${formatMoney(op.expense.amount, op.expense.currency)}.`
-                : "Расход не удалён."}
+                : `Не удалено: ${titleOf(op.id)}.`}
             </strong>{" "}
-            {PROBLEM_TEXT[op.problem!]}
+            {op.problem === "conflict" &&
+            op.expense?.kind === "repayment" &&
+            isNew(op.id)
+              ? "Этот возврат уже отмечали, а потом удалили."
+              : PROBLEM_TEXT[op.problem!]}
           </p>
           <div>
-            {op.problem === "conflict" ? (
+            {op.problem === "conflict" || op.problem === "settled" ? (
               <button
                 className="button secondary"
                 disabled={busy}
@@ -356,16 +377,26 @@ export function Expenses({
                   )
                 }
               >
-                {op.expense ? "Отправить мой вариант" : "Всё равно удалить"}
+                {!op.expense
+                  ? "Всё равно удалить"
+                  : op.expense.kind === "repayment"
+                    ? "Отметить всё равно"
+                    : "Отправить мой вариант"}
               </button>
             ) : null}
-            {op.expense && op.problem !== "conflict" && isNew(op.id) ? (
+            {op.expense &&
+            (op.problem === "invalid" || op.problem === "limit") &&
+            isNew(op.id) ? (
               <button
                 className="button secondary"
                 disabled={busy}
                 onClick={() =>
                   void run(async () => {
-                    await saveOwn(op.expense!);
+                    // A new id: the shared one is being withdrawn.
+                    await saveOwn({
+                      ...op.expense!,
+                      id: crypto.randomUUID(),
+                    });
                     await shared.change((current) =>
                       discardChange(current, op.id),
                     );

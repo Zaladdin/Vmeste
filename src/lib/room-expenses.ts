@@ -4,8 +4,10 @@ import {
   applyList,
   confirmChange,
   expenseListSchema,
+  markSent,
   refuseChange,
   serverExpenseSchema,
+  stillOwed,
   type ExpenseBook,
   type ExpenseList,
   type ExpenseProblem,
@@ -65,6 +67,53 @@ const REFUSALS: Partial<Record<RoomErrorCode, ExpenseProblem>> = {
   ROOM_LIMIT: "limit",
 };
 
+type Update = (
+  change: (book: ExpenseBook) => ExpenseBook,
+) => Promise<ExpenseBook>;
+
+/** A person just added to the trip reaches the shared plan a little later:
+ * only this refusal is worth repeating. */
+export const isSendable = (change: PendingExpense): boolean =>
+  !change.problem || change.problem === "invalid";
+
+async function sendAll(userId: string, roomId: string, update: Update) {
+  const { pending } = await update((current) => current);
+  for (const { opId } of pending) {
+    // Withdrawn, replaced or already sent by another tab meanwhile.
+    const latest = await update((current) => current);
+    const change = latest.pending.find((op) => op.opId === opId);
+    if (!change || !isSendable(change)) continue;
+    if (!stillOwed(latest, change)) {
+      await update((current) => refuseChange(current, change, "settled"));
+      continue;
+    }
+    await update((current) => markSent(current, change));
+    try {
+      const saved = await sendChange(userId, roomId, change);
+      await update((current) => confirmChange(current, change, saved));
+    } catch (error) {
+      const problem =
+        error instanceof RoomClientError ? REFUSALS[error.code] : undefined;
+      if (!problem) throw error;
+      await update((current) => refuseChange(current, change, problem));
+    }
+  }
+}
+async function bringIn(
+  userId: string,
+  roomId: string,
+  update: Update,
+): Promise<ExpenseBook> {
+  const { version } = await update((current) => current);
+  const list = await listExpenses(userId, roomId, version);
+  return update((current) =>
+    // Another tab may have stored a newer list while this one was loading.
+    list.expenses === null && current.version !== list.version
+      ? current
+      : applyList(current, list),
+  );
+}
+
 /**
  * One round: send what waits, then bring in what others did. `update` changes
  * the stored book in one step, so an expense entered meanwhile is not lost.
@@ -73,36 +122,19 @@ const REFUSALS: Partial<Record<RoomErrorCode, ExpenseProblem>> = {
 export async function syncExpenses(
   userId: string,
   roomId: string,
-  update: (change: (book: ExpenseBook) => ExpenseBook) => Promise<ExpenseBook>,
+  update: Update,
 ): Promise<ExpenseBook> {
-  let book = await update((current) => current);
   try {
-    for (const { opId } of book.pending) {
-      // Withdrawn, replaced or already sent by another tab meanwhile.
-      const latest = await update((current) => current);
-      const change = latest.pending.find((op) => op.opId === opId);
-      if (!change) continue;
-      // A person just added to the trip reaches the shared plan a little
-      // later: only this refusal is worth repeating.
-      if (change.problem && change.problem !== "invalid") continue;
-      try {
-        const saved = await sendChange(userId, roomId, change);
-        await update((current) => confirmChange(current, change, saved));
-      } catch (error) {
-        const problem =
-          error instanceof RoomClientError ? REFUSALS[error.code] : undefined;
-        if (!problem) throw error;
-        await update((current) => refuseChange(current, change, problem));
-      }
-    }
-    const list = await listExpenses(userId, roomId, book.version);
-    book = await update((current) =>
-      // Another tab may have stored a newer list while this one was loading.
-      list.expenses === null && current.version !== list.version
-        ? current
-        : applyList(current, list),
-    );
-    return book;
+    const before = await update((current) => current);
+    // Somebody else may have marked the same repayment already.
+    if (before.pending.some((op) => op.expense?.kind === "repayment"))
+      await bringIn(userId, roomId, update);
+    await sendAll(userId, roomId, update);
+    const book = await bringIn(userId, roomId, update);
+    // One's own lost answer looked like a conflict until the list came.
+    if (!book.pending.some((op) => !op.problem)) return book;
+    await sendAll(userId, roomId, update);
+    return await bringIn(userId, roomId, update);
   } catch (error) {
     if (!(error instanceof RoomClientError) || error.code !== "ROOM_NOT_FOUND")
       throw error;

@@ -140,7 +140,11 @@ export async function repayment(
   expenses: readonly Expense[],
   date: string,
 ): Promise<Expense> {
-  const list = expenses.map((item) => `${item.id}:${item.amount}`).sort();
+  // Other currencies have nothing to do with this debt.
+  const list = expenses
+    .filter((item) => item.currency === transfer.currency)
+    .map((item) => `${item.id}:${item.amount}`)
+    .sort();
   const bytes = new TextEncoder().encode(
     JSON.stringify([
       transfer.from,

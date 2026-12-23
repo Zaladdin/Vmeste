@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Temporal } from "@js-temporal/polyfill";
 import type { RecognitionResult } from "./recognition";
-import { expenseSchema } from "./expenses";
+import { expenseSchema, moneySchema } from "./expenses";
 
 export const eventKinds = {
   flight: "Перелёт",
@@ -60,6 +60,8 @@ export const eventSchema = z
     location: z.string().trim().max(300),
     details: z.string().trim().max(2000),
     memberIds: z.array(id).max(50),
+    /** What the whole ticket or booking costs, for everyone in it. */
+    price: moneySchema.optional(),
   })
   .strict();
 export type TripEvent = z.infer<typeof eventSchema>;

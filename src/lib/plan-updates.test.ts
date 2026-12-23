@@ -16,11 +16,13 @@ import {
   sharedPlan,
 } from "./shared-plan";
 import { createAccountStorage } from "./storage";
+import { withPrice } from "./trip-costs";
 
 const server = vi.hoisted(() => ({
   rooms: new Map<string, unknown>(),
   reads: 0,
   offline: false,
+  noPrices: false,
 }));
 vi.mock("./room-client", async (original) => {
   const real = await original<typeof import("./room-client")>();
@@ -43,6 +45,8 @@ vi.mock("./room-client", async (original) => {
       const room = get(id);
       if (room.revision !== seen)
         throw new real.RoomClientError("ROOM_CONFLICT");
+      if (server.noPrices && trip.events.some((event) => event.price))
+        throw new real.RoomClientError("ROOM_PRICES_NOT_READY");
       const { revision: _r, expenses: _e, followed: _f, ...plan } = trip;
       const next = { ...room, trip: plan, revision: seen + 1 };
       server.rooms.set(id, next);
@@ -311,5 +315,32 @@ describe("a friend's device", () => {
     publishAs(room.id, retime("19:00"));
     await round();
     expect(walk(await trip(id))?.time).toBe("19:00");
+  });
+});
+
+describe("a server that does not know prices yet", () => {
+  it("gets the plan by itself later, however many times it refused", async () => {
+    const { trip, room } = await shared();
+    const phone = device(owner);
+    await phone.storage.saveTrip(trip);
+    await rememberPublished(owner, room);
+    server.noPrices = true;
+    try {
+      for (let amount = 1; amount <= 7; amount++) {
+        const current = (await phone.trip(trip.id))!;
+        await phone.storage.saveTrip(
+          withPrice(current, "hotel", { amount, currency: "EUR" }),
+        );
+        const { problems } = await phone.round();
+        expect(problems[trip.id]).toMatchObject({ kind: "failed" });
+      }
+    } finally {
+      server.noPrices = false;
+    }
+    const current = (await phone.trip(trip.id))!;
+    await phone.storage.saveTrip({ ...current, title: "Новое название" });
+    expect((await phone.round()).problems).toEqual({});
+    expect(inRoom(room.id).trip.title).toBe("Новое название");
+    expect(inRoom(room.id).trip.events[1].price?.amount).toBe(7);
   });
 });

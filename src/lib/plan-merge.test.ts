@@ -163,4 +163,17 @@ describe("bringing the organizer's plan into a friend's copy", () => {
     const room = { id: crypto.randomUUID(), revision: 1, trip: base };
     expect(exportTrip(followPlan(base, room))).toBe(exportTrip(base));
   });
+  it("brings, keeps and removes prices", () => {
+    const price = { amount: 45000, currency: "EUR" };
+    const other = { amount: 100, currency: "AZN" };
+    const priced = edit(base, "hotel", { price });
+    expect(event(mergePlan(base, base, priced), "hotel")?.price).toEqual(price);
+    expect(event(mergePlan(base, priced, base), "hotel")?.price).toEqual(price);
+    // Removed by the organizer: it does not come back.
+    expect(event(mergePlan(priced, priced, base), "hotel")).not.toHaveProperty(
+      "price",
+    );
+    const mine = edit(base, "hotel", { price: other });
+    expect(event(mergePlan(base, mine, priced), "hotel")?.price).toEqual(price);
+  });
 });

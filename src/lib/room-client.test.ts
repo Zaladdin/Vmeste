@@ -509,3 +509,31 @@ describe("room roles, log and files", () => {
     ).rejects.toThrow(/PDF/);
   });
 });
+
+describe("prices in the shared plan", () => {
+  const priced = {
+    ...sampleTrip,
+    events: sampleTrip.events.map((event) => ({
+      ...event,
+      price: { amount: 100, currency: "EUR" },
+    })),
+  };
+  it("are sent with the plan", async () => {
+    respond({ ...room(), trip: priced });
+    const published = await publishRoom(owner, roomId, priced, 3);
+    expect(mocks.rpc.mock.calls[0][1].p_trip.events[0].price.amount).toBe(100);
+    expect(published.trip.events[0].price?.currency).toBe("EUR");
+  });
+  it("name the missing migration only when the plan has prices", async () => {
+    respond(null, { code: "P0001", message: "ROOM_INVALID_TRIP" });
+    await expect(publishRoom(owner, roomId, priced, 3)).rejects.toMatchObject({
+      code: "ROOM_PRICES_NOT_READY",
+    });
+    await expect(createRoom(owner, priced)).rejects.toMatchObject({
+      code: "ROOM_PRICES_NOT_READY",
+    });
+    await expect(createRoom(owner, sampleTrip)).rejects.toMatchObject({
+      code: "ROOM_INVALID_TRIP",
+    });
+  });
+});

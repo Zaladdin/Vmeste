@@ -135,6 +135,10 @@
   font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
+.event-price {
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
 .event-notes {
   font-size: var(--text-md);
   white-space: pre-wrap;

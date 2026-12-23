@@ -61,4 +61,15 @@ describe("what the organizer changed", () => {
     expect(line).toContain("заметка: Выход 12.");
     expect(line.length).toBeLessThan(220);
   });
+  it("names a new, changed and removed price", () => {
+    const priced = (amount: number) =>
+      changed("hotel", { price: { amount, currency: "EUR" } });
+    const line = (before: Trip, after: Trip) =>
+      planChanges(before, after).join().replace(/\s/gu, " ");
+    expect(line(sampleTrip, priced(45000))).toBe(
+      "«Заселение в отель», цена: не указана → 450 €",
+    );
+    expect(line(priced(45000), priced(50000))).toContain("450 € → 500 €");
+    expect(line(priced(45000), sampleTrip)).toContain("450 € → не указана");
+  });
 });

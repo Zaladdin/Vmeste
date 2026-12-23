@@ -1,4 +1,5 @@
 import { canonicalJson } from "./canonical";
+import { formatMoney } from "./expenses";
 import { formatDate, type Trip, type TripEvent } from "./model";
 
 const NOTE_LENGTH = 160;
@@ -19,6 +20,8 @@ const ending = (event: TripEvent, text: DateText) => {
   const [date, time] = event.endLocal.split("T");
   return `${text(date)}, ${time}`;
 };
+const cost = ({ price }: TripEvent) =>
+  price ? formatMoney(price.amount, price.currency) : "не указана";
 const note = (text: string) =>
   text.length > NOTE_LENGTH ? `${text.slice(0, NOTE_LENGTH).trimEnd()}…` : text;
 
@@ -48,6 +51,8 @@ function eventChanges(before: TripEvent, after: TripEvent): string[] {
     lines.push(`${name}: изменился часовой пояс окончания`);
   if (before.location !== after.location)
     lines.push(`${name}, место: ${after.location || "не указано"}`);
+  if (!same(before.price, after.price))
+    lines.push(`${name}, цена: ${cost(before)} → ${cost(after)}`);
   if (before.details !== after.details)
     lines.push(
       after.details

@@ -135,6 +135,8 @@ const messages = {
   ROOM_CONFLICT: "Комната уже изменилась. Обновите её перед сохранением.",
   ROOM_LIMIT: "Достигнут предел комнат или участников.",
   ROOM_INVALID_TRIP: "Не удалось опубликовать план. Проверьте данные поездки.",
+  ROOM_PRICES_NOT_READY:
+    "Общий план не обновился: база ещё не принимает цены событий. Примените миграцию event_prices в Supabase и обновите страницу.",
   ROOM_LINK_CONFLICT:
     "Этот участник или аккаунт уже связан. Сначала отмените прежнюю привязку.",
   ROOM_OWNER_CANNOT_LEAVE:
@@ -360,12 +362,34 @@ export async function readRoom(
     roomId,
   );
 }
+/**
+ * The plan has already passed the same checks here, so a server that refuses
+ * one with prices has not learned about them yet.
+ */
+async function sendPlan(
+  userId: string,
+  name: string,
+  plan: ReturnType<typeof checkedTrip>,
+  params: Record<string, unknown> = {},
+): Promise<unknown> {
+  try {
+    return await roomRpc(userId, name, { ...params, p_trip: plan });
+  } catch (error) {
+    if (
+      error instanceof RoomClientError &&
+      error.code === "ROOM_INVALID_TRIP" &&
+      plan.events.some((event) => event.price)
+    )
+      fail("ROOM_PRICES_NOT_READY");
+    throw error;
+  }
+}
 export async function createRoom(
   userId: string,
   trip: Trip,
 ): Promise<{ room: TripRoom; invite_code: string }> {
   const snapshot = checkedTrip(trip, "ROOM_INVALID_TRIP");
-  const data = await roomRpc(userId, "create_trip_room", { p_trip: snapshot });
+  const data = await sendPlan(userId, "create_trip_room", snapshot);
   const parsed = inviteSchema.extend({ room: z.unknown() }).safeParse(data);
   if (!parsed.success) fail("ROOM_INVALID_RESPONSE");
   const room = checkedOwnerRoom(parsed.data.room, userId);
@@ -392,9 +416,8 @@ export async function publishRoom(
 ): Promise<TripRoom> {
   const snapshot = checkedTrip(trip, "ROOM_INVALID_TRIP");
   const room = checkedOwnerRoom(
-    await roomRpc(userId, "publish_trip_room", {
+    await sendPlan(userId, "publish_trip_room", snapshot, {
       p_room_id: validId(roomId),
-      p_trip: snapshot,
       p_expected_revision: validRevision(expectedRevision),
     }),
     userId,

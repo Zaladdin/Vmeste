@@ -2,9 +2,11 @@
 import { useState, type FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Dialog, Field, FormError } from "./dialog";
+import { PriceFields } from "./price-fields";
 import { ZoneSelect } from "./zone-select";
 import { eventZones, routeZoneFix, zoneOfPlace } from "@/lib/city-zones";
 import { isTravel } from "@/lib/event-facts";
+import { priceFromForm, usualCurrency } from "@/lib/trip-costs";
 import { zoneCity } from "@/lib/time-zones";
 import {
   deviceTimeZone,
@@ -319,6 +321,7 @@ export function EventEditor({
     setError("");
     const endLocal = String(form.get("endLocal") || "");
     try {
+      const price = priceFromForm(form);
       const data = {
         id: item?.id ?? crypto.randomUUID(),
         kind: form.get("kind"),
@@ -330,6 +333,7 @@ export function EventEditor({
         details: form.get("details"),
         memberIds: form.getAll("members"),
         ...(endLocal ? { endLocal, endTimeZone: form.get("endTimeZone") } : {}),
+        ...(price ? { price } : {}),
       };
       const validated = parseTrip({
         ...trip,
@@ -463,6 +467,11 @@ export function EventEditor({
             maxLength={300}
           />
         </Field>
+        <PriceFields
+          kind={kind}
+          price={item?.price}
+          currency={usualCurrency(trip)}
+        />
         <Field label="Заметки">
           <textarea
             name="details"

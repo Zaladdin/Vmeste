@@ -22,6 +22,7 @@ import { useCloudRecognition } from "./use-cloud-recognition";
 import { Tickets, Accommodation, People } from "./trip-sections";
 import { copyFileKind, createBackup, restoreBackup } from "@/lib/backup";
 import { countOf } from "@/lib/plural";
+import { withPrice } from "@/lib/trip-costs";
 import { AppAccess } from "./app-access";
 import { useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
@@ -34,6 +35,7 @@ import { CitiesView } from "./cities-view";
 import { GroupOverviewView } from "./group-overview-view";
 import { MineFilter } from "./mine-filter";
 import { Expenses } from "./expenses";
+import { TripCosts } from "./trip-costs";
 import { useSharedExpenses } from "./use-shared-expenses";
 import { keepExpenses, keptRows, movePerson } from "@/lib/expense-book";
 import { PlanPanel } from "./plan-panel";
@@ -783,6 +785,8 @@ function TravelWorkspace() {
                   onUpload={uploadFiles}
                   onAttach={attachFromCard}
                   onOpenDocument={showFile}
+                  onlyMine={shown !== trip}
+                  onCosts={() => navigate("expenses")}
                 />
               </>
             ) : tab === "stays" ? (
@@ -796,6 +800,8 @@ function TravelWorkspace() {
                   onUpload={uploadFiles}
                   onAttach={attachFromCard}
                   onOpenDocument={showFile}
+                  onlyMine={shown !== trip}
+                  onCosts={() => navigate("expenses")}
                 />
               </>
             ) : tab === "people" ? (
@@ -870,23 +876,32 @@ function TravelWorkspace() {
                 }}
               />
             ) : tab === "expenses" ? (
-              <Expenses
-                key={newExpense}
-                startNew={newExpense > 0}
-                trip={trip}
-                me={self.me}
-                userId={storageUserId}
-                shared={expenseRoom}
-                onSave={async (expenses) => {
-                  await commit({ ...trip, expenses });
-                }}
-                onKeepShared={keepSharedExpenses}
-                onMe={(memberId) =>
-                  self.update({ memberId, onlyMine: self.onlyMine })
-                }
-                onInvite={() => openInvites("invite")}
-                onEditMembers={() => setEditor({ type: "members" })}
-              />
+              <>
+                <TripCosts
+                  key={trip.id}
+                  trip={trip}
+                  onPrice={async (eventId, price) => {
+                    await commit(withPrice(trip, eventId, price));
+                  }}
+                />
+                <Expenses
+                  key={newExpense}
+                  startNew={newExpense > 0}
+                  trip={trip}
+                  me={self.me}
+                  userId={storageUserId}
+                  shared={expenseRoom}
+                  onSave={async (expenses) => {
+                    await commit({ ...trip, expenses });
+                  }}
+                  onKeepShared={keepSharedExpenses}
+                  onMe={(memberId) =>
+                    self.update({ memberId, onlyMine: self.onlyMine })
+                  }
+                  onInvite={() => openInvites("invite")}
+                  onEditMembers={() => setEditor({ type: "members" })}
+                />
+              </>
             ) : (
               <Places
                 trip={trip}

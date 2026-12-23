@@ -15,6 +15,7 @@ import {
 } from "@/lib/expense-book";
 import {
   formatMoney,
+  formatSums,
   repayment,
   settleUp,
   totals,
@@ -68,8 +69,7 @@ function Summary({
     <div className="expenses-summary">
       {sums.length ? (
         <p className="expenses-total">
-          {title}:{" "}
-          {sums.map((sum) => formatMoney(sum.amount, sum.currency)).join(" · ")}
+          {title}: {formatSums(sums)}
         </p>
       ) : null}
       <h3>Кто кому должен</h3>

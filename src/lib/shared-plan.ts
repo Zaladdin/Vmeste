@@ -115,6 +115,20 @@ export async function expectPublished(
   savePrints(userId, roomId, [...known, print].slice(-MAX_PRINTS));
 }
 
+/** The server refused this plan for certain: it can never be in the room. */
+export async function forgetRefused(
+  userId: string,
+  roomId: string,
+  plan: Trip,
+): Promise<void> {
+  const print = await planPrint(plan);
+  savePrints(
+    userId,
+    roomId,
+    roomPrints(userId, roomId).filter((item) => item !== print),
+  );
+}
+
 /** False when the room's plan may be newer than the trip on this device. */
 export async function publishedFromHere(
   userId: string,

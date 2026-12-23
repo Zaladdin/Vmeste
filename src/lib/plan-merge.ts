@@ -60,6 +60,8 @@ function mergeEvent(
   mine: TripEvent,
   theirs: TripEvent,
 ): TripEvent {
+  // No price is a value too: one that was removed must not come back.
+  const price = pick(base?.price, mine.price, theirs.price, "theirs");
   return {
     id: theirs.id,
     kind: pick(base?.kind, mine.kind, theirs.kind, "theirs") ?? theirs.kind,
@@ -74,6 +76,7 @@ function mergeEvent(
     details:
       pick(base?.details, mine.details, theirs.details, "mine") ?? mine.details,
     memberIds: mergePeople(base?.memberIds, mine.memberIds, theirs.memberIds),
+    ...(price ? { price } : {}),
   };
 }
 

@@ -16,6 +16,7 @@ import {
   isTravel,
   noteParts,
 } from "@/lib/event-facts";
+import { formatMoney } from "@/lib/expenses";
 import { cityKey, routeOfTitle } from "@/lib/itinerary";
 import {
   eventKinds,
@@ -256,6 +257,14 @@ export function EventDetails({
             </p>
           )}
         </section>
+        {event.price ? (
+          <section>
+            <h3>Цена</h3>
+            <p className="event-price">
+              {formatMoney(event.price.amount, event.price.currency)}
+            </p>
+          </section>
+        ) : null}
         {notes ? (
           <section>
             <h3>Заметки</h3>

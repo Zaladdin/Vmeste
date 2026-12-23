@@ -4,14 +4,14 @@ import { Trash2 } from "lucide-react";
 import type { Trip } from "@/lib/model";
 import {
   amountInput,
-  CURRENCIES,
+  currencyOptions,
+  DEFAULT_CURRENCY,
   parseAmount,
   type Expense,
 } from "@/lib/expenses";
 import { atlasDate } from "@/lib/atlas-day";
 import { Dialog, Field, FormError } from "./dialog";
 
-const DEFAULT_CURRENCY = "EUR";
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : "Не удалось сохранить расход.";
 
@@ -58,11 +58,6 @@ export function ExpenseEditor({
       .map((id) => ({ id, name: `${names[id] ?? "Участник"} (не в плане)` })),
   ];
   const currency = item?.currency ?? lastCurrency ?? DEFAULT_CURRENCY;
-  const currencies = CURRENCIES.includes(
-    currency as (typeof CURRENCIES)[number],
-  )
-    ? CURRENCIES
-    : [currency, ...CURRENCIES];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -153,7 +148,7 @@ export function ExpenseEditor({
           </Field>
           <Field label="Валюта">
             <select name="currency" defaultValue={currency}>
-              {currencies.map((code) => (
+              {currencyOptions(currency).map((code) => (
                 <option key={code} value={code}>
                   {code}
                 </option>

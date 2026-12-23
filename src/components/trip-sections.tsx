@@ -31,6 +31,7 @@ import { PeopleDuplicates } from "./people-duplicates";
 import { zoneCity } from "@/lib/time-zones";
 import { countOf } from "@/lib/plural";
 import { eventNotes } from "@/lib/event-facts";
+import { CardPrice, SectionCosts } from "./trip-costs";
 import { initials } from "./atlas-chrome";
 import { OpenEventDocuments } from "./event-documents";
 import { FileButton } from "./file-button";
@@ -46,6 +47,10 @@ type SectionProps = {
   /** Keep files with an event of the plan. */
   onAttach: (eventId: string, files: File[]) => void;
   onOpenDocument: (documentId: string) => void;
+  /** The trip holds only this person's events. */
+  onlyMine?: boolean;
+  /** Open the costs of the trip. */
+  onCosts: () => void;
 };
 
 /** The zone's city, unless the ticket already names that city. */
@@ -243,6 +248,8 @@ export function Tickets({
   onUpload,
   onAttach,
   onOpenDocument,
+  onCosts,
+  onlyMine,
 }: SectionProps) {
   const events = ordered(
     trip.events.filter(
@@ -252,6 +259,12 @@ export function Tickets({
   return (
     <section className="travel-section" aria-label="Билеты поездки">
       <SectionHeading title="Билеты" />
+      <SectionCosts
+        trip={trip}
+        group="tickets"
+        onlyMine={onlyMine}
+        onOpen={onCosts}
+      />
       {events.length ? (
         <div className="booking-list">
           {events.map((event) => {
@@ -333,6 +346,7 @@ export function Tickets({
                       )}
                     </div>
                   </div>
+                  <CardPrice price={event.price} />
                   <BookingNotes text={eventNotes(event)} />
                 </div>
                 <DocumentStub
@@ -361,11 +375,19 @@ export function Accommodation({
   onUpload,
   onAttach,
   onOpenDocument,
+  onCosts,
+  onlyMine,
 }: SectionProps) {
   const events = ordered(trip.events.filter((event) => event.kind === "stay"));
   return (
     <section className="travel-section" aria-label="Жильё в поездке">
       <SectionHeading title="Жильё" />
+      <SectionCosts
+        trip={trip}
+        group="stays"
+        onlyMine={onlyMine}
+        onOpen={onCosts}
+      />
       {events.length ? (
         <div className="booking-list">
           {events.map((event) => (
@@ -434,6 +456,7 @@ export function Accommodation({
                     <ArrowUpRight size={16} />
                   </a>
                 ) : null}
+                <CardPrice price={event.price} />
                 <BookingNotes text={eventNotes(event)} />
               </div>
               <DocumentStub

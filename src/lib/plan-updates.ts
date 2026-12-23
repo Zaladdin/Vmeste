@@ -18,6 +18,7 @@ import {
 import {
   copyTripId,
   expectPublished,
+  forgetRefused,
   planPublished,
   publishedFromHere,
   rememberPublished,
@@ -64,6 +65,11 @@ export interface PlanUpdateResult {
   waiting: boolean;
 }
 
+const planRefused = (error: unknown) =>
+  error instanceof RoomClientError &&
+  (error.code === "ROOM_INVALID_TRIP" ||
+    error.code === "ROOM_PRICES_NOT_READY");
+
 async function publish(
   userId: string,
   trip: Trip,
@@ -71,7 +77,14 @@ async function publish(
 ): Promise<TripRoom> {
   const plan = sharedPlan(trip, room);
   await expectPublished(userId, room.id, plan);
-  const published = await publishRoom(userId, room.id, plan, room.revision);
+  let published: TripRoom;
+  try {
+    published = await publishRoom(userId, room.id, plan, room.revision);
+  } catch (error) {
+    // Refused plans must not push out the memory of the one that is there.
+    if (planRefused(error)) await forgetRefused(userId, room.id, plan);
+    throw error;
+  }
   await rememberPublished(userId, published);
   return published;
 }
@@ -149,7 +162,7 @@ async function publishOwn(
     // Someone joined or renamed themselves meanwhile: once more on the latest.
     if (error.code === "ROOM_CONFLICT")
       return attempt(await readRoom(userId, room.id));
-    if (error.code === "ROOM_INVALID_TRIP")
+    if (planRefused(error))
       return {
         trip,
         room,

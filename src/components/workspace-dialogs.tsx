@@ -12,6 +12,7 @@ import {
   Luggage,
   Map as MapIcon,
   MapPin,
+  MapPinned,
   Plus,
   Settings,
   Trash2,
@@ -32,6 +33,7 @@ export function MoreMenu({
   trip,
   documentsCount,
   expensesCount,
+  sharingPlace,
   onlyMine,
   busy,
   offlineReady,
@@ -59,6 +61,8 @@ export function MoreMenu({
   documentsCount: number | null;
   /** The person's own and shared ones. */
   expensesCount: number;
+  /** Friends see where this person is. */
+  sharingPlace: boolean;
   onlyMine: boolean;
   busy: boolean;
   offlineReady: boolean;
@@ -100,6 +104,13 @@ export function MoreMenu({
             <button onClick={() => onNavigate("map")}>
               <MapIcon size={20} />
               Карта
+            </button>
+            <button onClick={() => onNavigate("where")}>
+              <MapPinned size={20} />
+              Кто где
+              {sharingPlace ? (
+                <span className="atlas-menu-count">вас видно</span>
+              ) : null}
             </button>
             <button onClick={() => onNavigate("documents")}>
               <FileText size={20} />
@@ -338,6 +349,15 @@ export function AboutDialog({
           Когда вы приглашаете друзей, план поездки с ценами и общие расходы
           хранятся на сервере, и их видят все участники. Расходы с пометкой
           «Только у вас» другим участникам не показываются.
+        </dd>
+        <dt>Ваше местоположение</dt>
+        <dd>
+          Его видят участники поездки, только если вы сами включили показ в
+          «Ещё» → «Кто где», и не дольше суток. На сервере хранится одно
+          последнее место без истории. Оно удаляется, когда вы выключаете показ
+          или выходите из аккаунта, а без интернета — когда появится связь или
+          закончится срок. Карту загружает OpenStreetMap: сервису виден
+          показанный участок карты, но не имена.
         </dd>
         <dt>Распознавание билетов</dt>
         <dd>

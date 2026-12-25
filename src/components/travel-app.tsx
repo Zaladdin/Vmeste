@@ -36,6 +36,8 @@ import { GroupOverviewView } from "./group-overview-view";
 import { MineFilter } from "./mine-filter";
 import { Expenses } from "./expenses";
 import { TripCosts } from "./trip-costs";
+import { SharingNotice, Where, WhereLink } from "./where";
+import { useLocations } from "./use-locations";
 import { useSharedExpenses } from "./use-shared-expenses";
 import { keepExpenses, keptRows, movePerson } from "@/lib/expense-book";
 import { PlanPanel } from "./plan-panel";
@@ -435,6 +437,8 @@ function TravelWorkspace() {
     if (!trip) return;
     try {
       await exclusive(() => removeTrip(trip.id));
+      // Without the trip there would be no screen to switch it off on.
+      if (locations.session?.tripId === trip.id) void locations.stop();
       const rest = trips.filter((t) => t.id !== trip.id);
       setTrips((current) => current.filter((item) => item.id !== trip.id));
       if (activeIdRef.current === trip.id) {
@@ -584,6 +588,12 @@ function TravelWorkspace() {
     storage,
     active: tab === "expenses",
   });
+  const locations = useLocations({
+    userId: account.session?.user.id,
+    tripId: trip?.id,
+    storage,
+    active: tab === "where",
+  });
   /** Everything the person sees in the expenses, for full copies and counts. */
   const sharedRows = [...keptRows(expenseRoom.book), ...expenseRoom.closed];
   const days = trip ? daysOfTrip(trip.startDate, trip.endDate) : [];
@@ -596,6 +606,12 @@ function TravelWorkspace() {
     setPanelExpanded(false);
     setNewExpense(0);
     if (next === "documents") setDocEvent(undefined);
+  }
+  /** The place may be shown to the friends of another trip. */
+  function openOwnPlace() {
+    const shownIn = trips.find((item) => item.id === locations.session?.tripId);
+    if (shownIn && shownIn.id !== trip?.id) selectTrip(shownIn);
+    navigate("where");
   }
   function openRooms() {
     setEditor(null);
@@ -719,7 +735,23 @@ function TravelWorkspace() {
                 : "Содержимое поездки"
             }
           >
-            {tab === "plan" || tab === "map" ? (
+            {tab === "where" ? (
+              <Where
+                key={trip.id}
+                tripId={trip.id}
+                tripTitle={trip.title}
+                userId={userId}
+                locations={locations}
+                onInvite={() => openInvites("invite")}
+              />
+            ) : (
+              <SharingNotice
+                session={locations.session}
+                onOpen={openOwnPlace}
+                onStop={() => void locations.stop()}
+              />
+            )}
+            {tab === "where" ? null : tab === "plan" || tab === "map" ? (
               <PlanPanel
                 trip={shown}
                 documents={documents}
@@ -805,31 +837,34 @@ function TravelWorkspace() {
                 />
               </>
             ) : tab === "people" ? (
-              <People
-                trip={trip}
-                documents={documents}
-                onPeopleApplied={async (_updated, merged) => {
-                  if (merged && expenseRoom.status !== "none")
-                    await expenseRoom.change((book) =>
-                      movePerson(
-                        book,
-                        merged.keepId,
-                        merged.mergeIds,
-                        storageUserId,
-                      ),
-                    );
-                  setTrips(sortTrips(await loadTrips()));
-                  await refreshDocuments();
-                }}
-                onSaveTrip={async (next) => {
-                  await commit(next);
-                }}
-                onEditMembers={() => setEditor({ type: "members" })}
-                onInvite={() => openInvites("invite")}
-                onOpenRooms={openRooms}
-                onEvent={viewEvent}
-                onDocuments={showDocuments}
-              />
+              <>
+                <WhereLink onOpen={() => navigate("where")} />
+                <People
+                  trip={trip}
+                  documents={documents}
+                  onPeopleApplied={async (_updated, merged) => {
+                    if (merged && expenseRoom.status !== "none")
+                      await expenseRoom.change((book) =>
+                        movePerson(
+                          book,
+                          merged.keepId,
+                          merged.mergeIds,
+                          storageUserId,
+                        ),
+                      );
+                    setTrips(sortTrips(await loadTrips()));
+                    await refreshDocuments();
+                  }}
+                  onSaveTrip={async (next) => {
+                    await commit(next);
+                  }}
+                  onEditMembers={() => setEditor({ type: "members" })}
+                  onInvite={() => openInvites("invite")}
+                  onOpenRooms={openRooms}
+                  onEvent={viewEvent}
+                  onDocuments={showDocuments}
+                />
+              </>
             ) : tab === "documents" ? (
               <Documents
                 key={`${trip.id}-${docEvent ?? "all"}`}
@@ -911,17 +946,23 @@ function TravelWorkspace() {
             )}
           </section>
         ) : (
-          <EmptyTrips
-            failed={Boolean(error)}
-            busy={busy}
-            onCreate={() => setEditor({ type: "trip" })}
-            onJoin={() => openInvites("join")}
-            onOpenCopy={() => pickFile(copyInput.current)}
-            onTrash={() => setEditor({ type: "trash" })}
-          />
+          <>
+            <SharingNotice
+              session={locations.session}
+              onStop={() => void locations.stop()}
+            />
+            <EmptyTrips
+              failed={Boolean(error)}
+              busy={busy}
+              onCreate={() => setEditor({ type: "trip" })}
+              onJoin={() => openInvites("join")}
+              onOpenCopy={() => pickFile(copyInput.current)}
+              onTrash={() => setEditor({ type: "trash" })}
+            />
+          </>
         )}
       </main>
-      {trip && !loading && tab !== "documents" && tab !== "expenses" ? (
+      {trip && !loading && !["documents", "expenses", "where"].includes(tab) ? (
         <AddButton onClick={() => setEditor({ type: "add" })} />
       ) : null}
       <AtlasNavigation
@@ -1054,6 +1095,9 @@ function TravelWorkspace() {
                 ...sharedRows.map((row) => row.expense),
               ].map((expense) => expense.id),
             ).size
+          }
+          sharingPlace={
+            !!locations.session && locations.session.phase !== "stopping"
           }
           onlyMine={self.onlyMine}
           busy={busy}

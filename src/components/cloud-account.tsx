@@ -14,6 +14,7 @@ import {
   returnUrl,
   signInWithGoogle,
 } from "@/lib/auth-actions";
+import { endSharing } from "@/lib/location-sharing";
 import { ACCOUNT_INVITE } from "@/lib/pending-invite";
 import { CopyValue } from "./copy-value";
 
@@ -77,6 +78,21 @@ export function useCloudAccount() {
     signOuts,
     finishRecovery: () => setRecovery(false),
   };
+}
+
+/** A slow network must not keep the person signed in. */
+const STOP_PLACE_MS = 4000;
+/** False when the server has not confirmed that nobody sees the person. */
+function stopShowingPlace(userId: string): Promise<boolean> {
+  return Promise.race([
+    endSharing(userId).then(
+      () => true,
+      () => false,
+    ),
+    new Promise<boolean>((resolve) =>
+      setTimeout(() => resolve(false), STOP_PLACE_MS),
+    ),
+  ]);
 }
 
 /** Google sign-in is shown only once the Supabase project switched it on. */
@@ -191,12 +207,24 @@ export function CloudAccount({
     setError("");
     setNotice("");
   }
+  /** Told once that the place stays visible: the next tap signs out anyway. */
+  const [placeWarned, setPlaceWarned] = useState(false);
   async function signOut() {
     const sdk = getCloudClient();
     if (!sdk || busy) return;
     setBusy(true);
     setError("");
     try {
+      if (
+        account.session &&
+        !(await stopShowingPlace(account.session.user.id)) &&
+        !placeWarned
+      ) {
+        setPlaceWarned(true);
+        throw new Error(
+          "Нет связи: друзья пока видят ваше последнее место, до конца выбранного срока. Дождитесь интернета или нажмите «Выйти» ещё раз.",
+        );
+      }
       const { error: failure } = await sdk.auth.signOut({ scope: "local" });
       if (failure) throw new Error("Не удалось выйти. Попробуйте ещё раз.");
       setNotice("");

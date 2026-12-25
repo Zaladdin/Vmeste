@@ -20,7 +20,8 @@ export type AtlasTab =
   | "people"
   | "documents"
   | "places"
-  | "expenses";
+  | "expenses"
+  | "where";
 
 export function initials(name: string): string {
   return name
@@ -141,7 +142,8 @@ export function AtlasNavigation({
         onClick={onMore}
         aria-haspopup="dialog"
         className={
-          moreOpen || ["map", "documents", "places", "expenses"].includes(tab)
+          moreOpen ||
+          ["map", "documents", "places", "expenses", "where"].includes(tab)
             ? "active"
             : ""
         }

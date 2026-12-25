@@ -1,0 +1,232 @@
+.where {
+  display: grid;
+  gap: 14px;
+  outline: none;
+}
+.where > * {
+  min-width: 0;
+}
+.where > .travel-section-heading {
+  margin-bottom: 0;
+}
+.where-card {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  font-size: var(--text-md);
+}
+.where-card > .button {
+  justify-self: start;
+}
+.where-duration {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.where-duration legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.where-duration label {
+  position: relative;
+  cursor: pointer;
+}
+.where-duration input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.where-duration span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+}
+.where-duration input:checked + span {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.where-duration input:focus-visible + span {
+  outline: 3px solid var(--muted);
+  outline-offset: 3px;
+}
+.where-map {
+  position: relative;
+  isolation: isolate;
+  height: clamp(260px, 42svh, 440px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--line);
+}
+.where-map-canvas {
+  position: absolute;
+  inset: 0;
+  font-family: inherit;
+}
+.where-map-canvas.leaflet-container {
+  background: var(--line);
+}
+.where-map .leaflet-tile-pane {
+  filter: var(--map-tile-filter);
+}
+.where-map .leaflet-control-zoom a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.where-map-notice {
+  position: absolute;
+  z-index: 500;
+  right: 12px;
+  bottom: 34px;
+  left: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: var(--text-sm);
+}
+.where-map-credit {
+  position: absolute;
+  z-index: 500;
+  right: 6px;
+  bottom: 4px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--ink);
+  font-size: var(--text-xs);
+}
+.where-pin-icon {
+  border: 0;
+  background: none;
+}
+.where-pin,
+.where-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+.where-pin {
+  border: 3px solid var(--bg);
+  box-shadow: 0 3px 9px #11111140;
+}
+.where-pin.own {
+  background: var(--accent);
+}
+.where-pin.stale {
+  opacity: 0.6;
+}
+.where-accuracy {
+  fill: var(--accent);
+  fill-opacity: 0.12;
+  stroke: var(--accent);
+  stroke-opacity: 0.4;
+  stroke-width: 1;
+}
+.where-people {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  list-style: none;
+  overflow: hidden;
+}
+.where-people li {
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+}
+.where-people li + li {
+  border-top: 1px solid var(--line);
+}
+.where-people li > :first-child {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 8px 8px 8px 16px;
+  text-align: left;
+}
+.where-people li > button:hover {
+  background: var(--surface-2);
+}
+.where-people li > button:focus-visible {
+  outline-offset: -3px;
+}
+.where-people strong,
+.where-people small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.where-people small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.where-people .icon-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.hidden-place .where-avatar {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.where-sharing-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: var(--text-sm);
+}
+.where > .where-sharing-notice {
+  margin-bottom: 0;
+}
+.where-sharing-notice button,
+.where-sharing-notice p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+.where-sharing-notice .where-stop {
+  margin-left: auto;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -49,11 +49,18 @@ export function getCloudClient(): SupabaseClient | null {
         storageKey: AUTH_STORAGE_KEY,
       },
       global: {
-        fetch: (input, init) =>
-          fetch(input, {
+        fetch: async (input, init) => {
+          const response = await fetch(input, {
             ...init,
             signal: init?.signal ?? AbortSignal.timeout(30_000),
-          }),
+          });
+          // The SDK drops the saved session on a rate-limited refresh, but
+          // retries a 503: being asked to wait is not a sign-out.
+          return response.status === 429 &&
+            String(input).includes("grant_type=refresh_token")
+            ? new Response(response.body, { status: 503 })
+            : response;
+        },
       },
     });
   return client;

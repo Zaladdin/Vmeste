@@ -7,6 +7,7 @@ import {
   Eye,
   Trash2,
   Paperclip,
+  PencilLine,
   ScanLine,
   Check,
   LoaderCircle,
@@ -22,6 +23,7 @@ import {
   linkedEventIds,
 } from "@/lib/model";
 import { useAccountStorage } from "./account-storage";
+import { DOCUMENT_ACCEPT } from "@/lib/attach-documents";
 import { fileFingerprint, recognizeFile } from "@/lib/recognition-client";
 import { type BookingDraft, type ImportOptions } from "@/lib/recognition";
 import { RecognitionReview } from "./recognition-review";
@@ -41,8 +43,19 @@ import {
   CLOUD_CONFIGURED,
   enqueueCloudDocument,
   cloudFailureMessage,
+  readCloudJobs,
+  readWorkerStatus,
   stopCloudJob,
 } from "@/lib/cloud-client";
+import {
+  READINESS_TEXT,
+  recognitionReadiness,
+  waitsTooLong,
+} from "@/lib/recognition-readiness";
+
+const MINUTE_MS = 60_000;
+const INCOMING_RETRY_MS = 500;
+
 function cloudPending(document: StoredDocument) {
   return Boolean(
     document.recognition?.cloudJobId &&
@@ -71,10 +84,14 @@ export function Documents({
   trip,
   documents,
   eventId,
+  incoming,
+  onIncomingTaken,
   onRefresh,
   onImported,
   onProcessing,
   onPlan,
+  onAddManually,
+  onShowAll,
   operation,
   queueBusy,
   queueError,
@@ -83,10 +100,17 @@ export function Documents({
   trip: Trip;
   documents: StoredDocument[];
   eventId?: string;
+  /** Files picked in the "Add" menu: upload them as if picked here. */
+  incoming?: File[];
+  onIncomingTaken: (files: File[]) => void;
   onRefresh: () => Promise<void>;
   onImported: (trip: Trip) => void;
   onProcessing: (processing: boolean) => void;
   onPlan: (eventId?: string) => void;
+  /** Type the event in by hand and link the document to it. */
+  onAddManually: (document: StoredDocument) => void;
+  /** Leave one event's documents for the whole list. */
+  onShowAll: () => void;
   /** Shared with background queue polling: one document action at a time. */
   operation: RefObject<boolean>;
   queueBusy: boolean;
@@ -105,22 +129,38 @@ export function Documents({
     updateCloudRecognition,
   } = useAccountStorage();
   const input = useRef<HTMLInputElement>(null);
+  const progress = useRef<HTMLSpanElement>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<DocumentFilter>({
     query: "",
     category: "all",
   });
-  const shown = filterDocuments(documents, trip, filter);
+  const event = trip.events.find((item) => item.id === eventId);
+  const scoped = event
+    ? documents.filter((doc) => linkedEventIds(doc).includes(event.id))
+    : documents;
+  const shown = filterDocuments(scoped, trip, filter);
   const [working, setWorking] = useState(false);
   const busy = working || queueBusy;
   const setBusy = setWorking;
   const [link, setLink] = useState(eventId ?? "");
   const [confirm, setConfirm] = useState<string | null>(null);
+  // This event is in the plan already: its file must not add it once more.
   const [autoRecognize, setAutoRecognize] = useState(
-    !STATIC_HOSTING || CLOUD_CONFIGURED,
+    !eventId && (!STATIC_HOSTING || CLOUD_CONFIGURED),
   );
   const [phase, setPhase] = useState("");
-  const [notice, setNotice] = useState("");
+  /** `manual`: the saved document this message offers to fill in by hand. */
+  const [note, setNote] = useState({ text: "", manual: "" });
+  const setNotice = (text: string, manual = "") => setNote({ text, manual });
+  const [now, setNow] = useState(() => Date.now());
+  const waiting = documents.some((doc) => doc.recognition?.status === "queued");
+  useEffect(() => {
+    if (!waiting) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), MINUTE_MS);
+    return () => clearInterval(timer);
+  }, [waiting]);
   const [review, setReview] = useState<StoredDocument | null>(null);
   const budget = useRecognitionBudget();
   const cloud = useCloudAccount();
@@ -170,9 +210,10 @@ export function Documents({
       }
       if (failures.length) setError(failures.join(" · "));
       if (files.length > 1 && failures.length < files.length)
-        setNotice(
-          `Загружено документов: ${files.length - failures.length} из ${files.length}.`,
-        );
+        setNote((current) => ({
+          text: `Загружено документов: ${files.length - failures.length} из ${files.length}.${current.manual ? " Распознавание недоступно: события можно заполнить вручную в списке ниже." : ""}`,
+          manual: "",
+        }));
     } finally {
       setBusy(false);
       operation.current = false;
@@ -180,6 +221,24 @@ export function Documents({
       if (input.current) input.current.value = "";
     }
   }
+  useEffect(() => {
+    // Until the account is known a file would miss its private queue.
+    if (!incoming || cloud.loading) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      // Another document action is running: these files wait for it.
+      if (operation.current) {
+        timer = setTimeout(start, INCOMING_RETRY_MS);
+        return;
+      }
+      onIncomingTaken(incoming);
+      void upload(incoming);
+      // The files are chosen: show what happens to them, not the picker.
+      progress.current?.scrollIntoView({ block: "center" });
+    };
+    start();
+    return () => clearTimeout(timer);
+  }, [incoming, cloud.loading]);
   async function uploadOne(file: File) {
     {
       validateDocument(file);
@@ -218,19 +277,41 @@ export function Documents({
           "Документ сохранён. Дневной лимит распознавания исчерпан или приостановлен; распознать можно позже.",
         );
       } else if (autoRecognize && recognitionAvailable)
-        await processRecognition(saved.document.id);
+        await processRecognition(saved.document.id, false);
       else
         setNotice(
           saved.duplicate
             ? "Этот документ уже есть в поездке."
-            : STATIC_HOSTING
-              ? "Документ сохранён на этом устройстве. Добавьте событие в план вручную."
-              : "Документ сохранён. Распознать его можно позже.",
+            : link
+              ? "Файл прикреплён к событию."
+              : STATIC_HOSTING
+                ? "Документ сохранён на этом устройстве. Добавьте событие в план вручную."
+                : "Документ сохранён. Распознать его можно позже.",
         );
     }
   }
-  async function processRecognition(id: string) {
+  /** Why this account's recognition cannot take a document right now. */
+  async function recognitionObstacle(userId: string) {
+    try {
+      const readiness = recognitionReadiness(await readWorkerStatus(userId));
+      return readiness === "ready" ? null : readiness;
+    } catch {
+      return "unknown" as const;
+    }
+  }
+  /** `asked`: the person chose to queue it even if the computer is off. */
+  async function processRecognition(id: string, asked: boolean) {
     if (cloudUserId) {
+      setPhase("Проверяем, доступно ли распознавание…");
+      const obstacle = await recognitionObstacle(cloudUserId);
+      if (obstacle && !(asked && obstacle === "asleep")) {
+        const saved = await getDocument(id);
+        // Already on an event: there is nothing left to fill in.
+        if (saved && linkedEventIds(saved).length)
+          setNotice(READINESS_TEXT.linked);
+        else setNotice(READINESS_TEXT[obstacle], id);
+        return;
+      }
       setPhase("Отправляем документ в закрытую очередь…");
       const started = await beginRecognition(id);
       const jobId = crypto.randomUUID();
@@ -244,7 +325,9 @@ export function Documents({
           cloudUserId,
         );
         setNotice(
-          "Документ в очереди. После обработки события появятся в плане.",
+          obstacle
+            ? "Документ в очереди. Он будет распознан, когда включат компьютер для распознавания."
+            : "Документ в очереди. После обработки события появятся в плане.",
         );
       } catch {
         await updateCloudRecognition(
@@ -334,7 +417,7 @@ export function Documents({
     setError("");
     setNotice("");
     try {
-      await processRecognition(id);
+      await processRecognition(id, true);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -343,7 +426,8 @@ export function Documents({
       setPhase("");
     }
   }
-  async function stopQueued(doc: StoredDocument) {
+  /** Resolves to true once the job can no longer change the plan. */
+  async function stopQueued(doc: StoredDocument): Promise<boolean> {
     const recognition = doc.recognition;
     if (
       operation.current ||
@@ -351,7 +435,7 @@ export function Documents({
       !recognition?.cloudJobId ||
       !recognition.attemptId
     )
-      return;
+      return false;
     const processing = recognition.status === "processing";
     if (
       processing &&
@@ -359,33 +443,52 @@ export function Documents({
         "Прервать зависшее задание? Доступно через 15 минут после начала. Результат неизвестен. Повторное распознавание потребует отдельного действия и может снова расходовать лимит.",
       )
     )
-      return;
+      return false;
     operation.current = true;
     setBusy(true);
     setError("");
     try {
-      const job = await stopCloudJob(
-        recognition.cloudJobId,
-        cloudUserId,
-        processing,
-      );
+      const jobId = recognition.cloudJobId;
+      // A document whose upload failed has no job on the server to stop.
+      const sent =
+        processing || (await readCloudJobs([jobId], cloudUserId)).length > 0;
+      const job = sent
+        ? await stopCloudJob(jobId, cloudUserId, processing)
+        : null;
       await updateCloudRecognition(
         doc.id,
         recognition.attemptId,
-        job.id,
+        jobId,
         "failed",
-        cloudFailureMessage(job.error),
+        job
+          ? cloudFailureMessage(job.error)
+          : "Документ не был отправлен на распознавание.",
       );
       await onRefresh();
       setNotice(
         "Задание остановлено. Повторное распознавание автоматически не запускается.",
       );
+      return true;
     } catch (e) {
       setError(message(e));
+      return false;
     } finally {
       operation.current = false;
       setBusy(false);
     }
+  }
+  /** A waiting job is cancelled first, or its event would be added twice. */
+  async function addManually(doc: StoredDocument) {
+    if (cloudPending(doc)) {
+      if (!cloudUserId || doc.recognition?.cloudUserId !== cloudUserId) {
+        setError(
+          "Документ ещё ждёт распознавания. Чтобы отменить его, нужны вход и интернет.",
+        );
+        return;
+      }
+      if (!(await stopQueued(doc))) return;
+    }
+    onAddManually(doc);
   }
   async function confirmRecognition(
     drafts: BookingDraft[],
@@ -445,13 +548,23 @@ export function Documents({
       setBusy(false);
     }
   }
+  const manualDocument = documents.find((doc) => doc.id === note.manual);
+  /** The offer is over once the document got its event. */
+  const noteDone = !!manualDocument && !!linkedEventIds(manualDocument).length;
   return (
     <section className="documents-section">
       <div className="section-heading">
         <div>
-          <h2>Документы поездки</h2>
-          <p className="muted">Билеты и бронирования всегда рядом с планом.</p>
+          <h2>{event ? "Документы события" : "Документы поездки"}</h2>
+          <p className="muted">
+            {event?.title ?? "Билеты и бронирования всегда рядом с планом."}
+          </p>
         </div>
+        {event ? (
+          <button className="button secondary" onClick={onShowAll}>
+            Все документы
+          </button>
+        ) : null}
       </div>
       <div
         className="upload-area"
@@ -482,7 +595,7 @@ export function Documents({
           <select
             value={link}
             onChange={(e) => setLink(e.target.value)}
-            disabled={busy}
+            disabled={busy || !!event}
           >
             <option value="">Вся поездка</option>
             {trip.events.map((e) => (
@@ -503,7 +616,7 @@ export function Documents({
         <input
           ref={input}
           type="file"
-          accept="application/pdf,image/jpeg,image/png,image/webp"
+          accept={DOCUMENT_ACCEPT}
           multiple
           hidden
           onChange={(e) => void upload([...(e.target.files ?? [])])}
@@ -520,19 +633,35 @@ export function Documents({
                   : "Файл сохранится в этом браузере. Для распознавания документ передаётся выбранному AI-сервису; нужен интернет."}
         </small>
       </div>
+      <span ref={progress} />
       {busy && phase ? (
         <p className="recognition-progress" role="status">
           <LoaderCircle size={17} />
           {phase}
         </p>
       ) : null}
-      {notice ? (
+      {incoming && !(busy && phase) ? (
+        <p className="recognition-progress" role="status">
+          <LoaderCircle size={17} />
+          Файлы загрузятся, когда закончится текущее действие.
+        </p>
+      ) : null}
+      {note.text && !noteDone ? (
         <div className="recognition-notice" role="status">
           <Check size={18} />
-          <span>{notice}</span>
-          <button className="text-button" onClick={() => onPlan()}>
-            Открыть план
-          </button>
+          <span>{note.text}</span>
+          {manualDocument ? (
+            <button
+              className="text-button"
+              onClick={() => void addManually(manualDocument)}
+            >
+              Заполнить вручную
+            </button>
+          ) : (
+            <button className="text-button" onClick={() => onPlan()}>
+              Открыть план
+            </button>
+          )}
         </div>
       ) : null}
       {error ? (
@@ -563,7 +692,7 @@ export function Documents({
           <RecognitionBudget budget={budget} disabled={busy} />
         ) : null}
       </details>
-      {documents.length > 1 ? (
+      {scoped.length > 1 ? (
         <div className="documents-filter">
           <label className="documents-search">
             <Search size={17} aria-hidden="true" />
@@ -596,10 +725,10 @@ export function Documents({
         </div>
       ) : null}
       <div className="documents-list">
-        {documents.length && !shown.length ? (
+        {scoped.length && !shown.length ? (
           <p className="empty-note">Ничего не нашлось.</p>
         ) : null}
-        {documents.length ? (
+        {scoped.length ? (
           shown.map((doc) => (
             <article className="document-row" key={doc.id}>
               <span className="event-icon">
@@ -620,7 +749,11 @@ export function Documents({
                     ? `${Math.max(1, Math.round(doc.size / 1024))} КБ`
                     : `${(doc.size / 1024 / 1024).toFixed(1)} МБ`}
                 </p>
-                {doc.recognition ? (
+                {doc.recognition &&
+                !(
+                  doc.recognition.status === "failed" &&
+                  linkedEventIds(doc).length
+                ) ? (
                   <p
                     className={`recognition-status recognition-${doc.recognition.status}`}
                   >
@@ -644,6 +777,18 @@ export function Documents({
                   onClick={() => onPlan(linkedEventIds(doc)[0])}
                 >
                   <Check size={15} />В плане
+                </button>
+              ) : !linkedEventIds(doc).length &&
+                (!cloudPending(doc) || waitsTooLong(doc, now)) &&
+                (cloudPending(doc) ||
+                  doc.recognition?.status !== "processing") ? (
+                <button
+                  className="button secondary document-primary"
+                  onClick={() => void addManually(doc)}
+                  disabled={busy}
+                >
+                  <PencilLine size={15} />
+                  Заполнить вручную
                 </button>
               ) : null}
               <button
@@ -776,7 +921,9 @@ export function Documents({
             <Paperclip size={16} />
             {loading
               ? "Загружаем документы…"
-              : "Документов пока нет. Добавьте первый файл выше."}
+              : event
+                ? "К этому событию файлов пока нет. Добавьте первый выше."
+                : "Документов пока нет. Добавьте первый файл выше."}
           </p>
         )}
       </div>

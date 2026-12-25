@@ -22,20 +22,16 @@ const job = {
 let client: any, fetcher: any;
 beforeEach(() => {
   client = {
-    rpc: vi
-      .fn()
-      .mockImplementation(async (name: string) => ({
-        data: name === "claim_recognition_job" ? [job] : [],
-        error: null,
-      })),
+    rpc: vi.fn().mockImplementation(async (name: string) => ({
+      data: name === "claim_recognition_job" ? [job] : [],
+      error: null,
+    })),
     storage: {
-      from: vi
-        .fn()
-        .mockReturnValue({
-          download: vi
-            .fn()
-            .mockResolvedValue({ data: new Blob([bytes]), error: null }),
-        }),
+      from: vi.fn().mockReturnValue({
+        download: vi
+          .fn()
+          .mockResolvedValue({ data: new Blob([bytes]), error: null }),
+      }),
     },
   };
   fetcher = vi
@@ -75,12 +71,10 @@ describe("private local recognition worker", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
   it("rejects mismatching bytes without calling the model", async () => {
-    client.storage
-      .from()
-      .download.mockResolvedValueOnce({
-        data: new Blob(["changed"]),
-        error: null,
-      });
+    client.storage.from().download.mockResolvedValueOnce({
+      data: new Blob(["changed"]),
+      error: null,
+    });
     expect(await processNextCloudJob(client, owner, { fetcher })).toBe(
       "failed",
     );

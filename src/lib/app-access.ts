@@ -4,6 +4,12 @@ import { AUTH_STORAGE_KEY, getCloudClient } from "./cloud-client";
 /** How the local workspace was unlocked. */
 export type AppAccessMode = "verified" | "offline";
 
+export interface WorkspaceAccess {
+  userId: string;
+  /** "checking": local data is open while the sign-in is being confirmed. */
+  mode: AppAccessMode | "checking";
+}
+
 /** Account confirmed online on this device; only its local data may open offline. */
 const VERIFIED_USER_KEY = "vmeste-verified-user";
 const OFFLINE_FIRST_SIGNIN =
@@ -33,6 +39,11 @@ export function forgetVerifiedUser(): void {
   }
 }
 
+/** Someone has already used the app here, so they probably have an account. */
+export function knownDevice(): boolean {
+  return readItem(VERIFIED_USER_KEY) !== null;
+}
+
 function verifiedHere(userId: string): boolean {
   return readItem(VERIFIED_USER_KEY) === userId;
 }
@@ -57,6 +68,40 @@ export function storedOfflineUser(): string | null {
   } catch {
     return null;
   }
+}
+
+const fromSignInLink = (link: { hash: string; search: string }) =>
+  /access_token=|error=/.test(link.hash) ||
+  new URLSearchParams(link.search).has("code");
+
+/**
+ * What may be open before the server answers. Local data of the account last
+ * verified here opens at once and stays open through a failed refresh; it
+ * closes when the saved session is gone (sign-out or a rejected token).
+ */
+export function accessBeforeCheck(
+  loading: boolean,
+  sessionUser: string | null,
+  current: WorkspaceAccess | null,
+  link: { hash: string; search: string },
+): WorkspaceAccess | null {
+  if (sessionUser && !loading) {
+    if (current?.userId === sessionUser) return current;
+    return storedOfflineUser() === sessionUser
+      ? { userId: sessionUser, mode: "checking" }
+      : null;
+  }
+  // The link may sign in someone else: wait for it.
+  if (loading && fromSignInLink(link)) return null;
+  const userId = storedOfflineUser();
+  return userId ? { userId, mode: loading ? "checking" : "offline" } : null;
+}
+
+/** The server did not judge the session: overloaded or broken for now. */
+function isTemporary(error: unknown): boolean {
+  if (isAuthRetryableFetchError(error)) return true;
+  const status = (error as { status?: unknown }).status;
+  return typeof status === "number" && (status === 429 || status >= 500);
 }
 
 function offlineOrThrow(userId: string): AppAccessMode {
@@ -88,7 +133,7 @@ export async function checkAppUser(
     return offlineOrThrow(userId);
   }
   const { data, error } = response;
-  if (error && isAuthRetryableFetchError(error)) return offlineOrThrow(userId);
+  if (error && isTemporary(error)) return offlineOrThrow(userId);
   if (error || !data.user || data.user.id !== userId) {
     forgetVerifiedUser();
     throw new Error("Не удалось подтвердить вход. Войдите ещё раз.");

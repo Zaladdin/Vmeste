@@ -488,8 +488,10 @@ body:has(.app-access-offline) .atlas-map {
   display: grid;
   margin: 4px 0 18px;
 }
-.atlas-menu-list > button {
+.atlas-menu-list > button,
+.atlas-menu-more > button {
   display: flex;
+  width: 100%;
   align-items: center;
   gap: 13px;
   padding: 14px 2px;
@@ -499,10 +501,12 @@ body:has(.app-access-offline) .atlas-map {
   font-size: var(--text-md);
   line-height: 1.4;
 }
-.atlas-menu-list > button:hover {
+.atlas-menu-list > button:hover,
+.atlas-menu-more > button:hover {
   background: var(--surface-2);
 }
-.atlas-menu-list > button > svg {
+.atlas-menu-list > button > svg,
+.atlas-menu-more > button > svg {
   color: var(--muted);
 }
 .atlas-menu-list > .atlas-menu-group {
@@ -515,6 +519,77 @@ body:has(.app-access-offline) .atlas-map {
 }
 .atlas-menu-list > .atlas-menu-group:first-child {
   margin-top: 4px;
+}
+.trash-list {
+  display: grid;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.trash-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.trash-trip {
+  display: grid;
+  flex: 1 1 190px;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.trash-trip small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.trash-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.atlas-menu-more {
+  display: grid;
+}
+.atlas-menu-more > summary.atlas-menu-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 10px 0 0;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  list-style: none;
+}
+.atlas-menu-more > summary::-webkit-details-marker {
+  display: none;
+}
+.atlas-menu-more > summary::after {
+  content: "▾";
+  margin-left: auto;
+  font-size: var(--text-md);
+  transition: transform 0.15s ease;
+}
+.atlas-menu-more[open] > summary::after {
+  transform: rotate(180deg);
+}
+.atlas-menu-more > summary .atlas-menu-count {
+  margin-left: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.atlas-menu-more:has(.needs-attention) > summary .atlas-menu-count {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
 }
 .copy-choices > button {
   align-items: flex-start;

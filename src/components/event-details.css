@@ -1,0 +1,159 @@
+.event-details-view {
+  display: grid;
+  gap: 18px;
+}
+.event-kind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: var(--text-md);
+}
+.event-when {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+.event-when > dl {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+}
+.event-when > dl > svg {
+  margin-top: 31px;
+  color: var(--muted);
+}
+.event-when > p {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: var(--text-md);
+}
+.event-when > p::first-letter {
+  text-transform: uppercase;
+}
+.event-moment {
+  flex: 1;
+  min-width: 0;
+}
+.event-moment dt {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.event-moment dd {
+  display: grid;
+  gap: 3px;
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.event-moment time {
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.event-moment strong {
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+.event-moment dd > span {
+  font-size: var(--text-md);
+}
+.event-moment small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.event-address,
+.event-files-list button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-md);
+  line-height: 1.45;
+  text-align: left;
+  text-decoration: none;
+}
+.event-address:hover,
+.event-files-list button:hover {
+  background: var(--surface-2);
+}
+.event-address > span,
+.event-files-list button > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.event-address small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.event-details-view section {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+.event-details-view h3 {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.event-files-list,
+.event-people {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.event-files-list {
+  display: grid;
+  gap: 8px;
+}
+.event-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.event-people li,
+.event-for-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+.event-price {
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+.event-notes {
+  font-size: var(--text-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* In reach however long the notes are. */
+.event-details-actions {
+  position: sticky;
+  /* Covers the dialog's own bottom padding: nothing shows below it. */
+  bottom: -26px;
+  display: flex;
+  margin-bottom: -26px;
+  padding: 10px 0 26px;
+  background: var(--bg);
+}
+.event-details-actions .button {
+  flex: 1;
+}

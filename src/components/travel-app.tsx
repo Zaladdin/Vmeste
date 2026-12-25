@@ -12,7 +12,7 @@ import {
   type TripEvent,
   type StoredDocument,
 } from "@/lib/model";
-import { useAccountStorage } from "./account-storage";
+import { useAccountStorage, useStorageUserId } from "./account-storage";
 import { TripConflictError } from "@/lib/storage";
 import { TripEditor, EventEditor, MembersEditor } from "./editors";
 import { Dialog } from "./dialog";
@@ -22,14 +22,24 @@ import { useCloudRecognition } from "./use-cloud-recognition";
 import { Tickets, Accommodation, People } from "./trip-sections";
 import { copyFileKind, createBackup, restoreBackup } from "@/lib/backup";
 import { countOf } from "@/lib/plural";
+import { withPrice } from "@/lib/trip-costs";
 import { AppAccess } from "./app-access";
 import { useCloudAccount } from "./cloud-account";
 import { RoomsHub } from "./rooms";
+import { InviteDialog } from "./invite-dialog";
+import { JoinDialog } from "./join-dialog";
+import { useInviteToAnswer } from "./use-pending-invite";
+import { roomCopies } from "@/lib/room-copies";
 import { PeopleDirectoryView } from "./people-directory";
 import { CitiesView } from "./cities-view";
 import { GroupOverviewView } from "./group-overview-view";
 import { MineFilter } from "./mine-filter";
 import { Expenses } from "./expenses";
+import { TripCosts } from "./trip-costs";
+import { SharingNotice, Where, WhereLink } from "./where";
+import { useLocations } from "./use-locations";
+import { useSharedExpenses } from "./use-shared-expenses";
+import { keepExpenses, keptRows, movePerson } from "@/lib/expense-book";
 import { PlanPanel } from "./plan-panel";
 import { BackupReminder } from "./backup-reminder";
 import { useBackupReminder } from "./use-backup-reminder";
@@ -41,12 +51,20 @@ import {
   EmptyTrips,
   MoreMenu,
 } from "./workspace-dialogs";
+import { TrashDialog } from "./trash-dialog";
 import { useOfflineShell } from "./use-offline-shell";
 import { useSelfChoice } from "./use-self-choice";
 import { syncStatusText, useTripSync } from "./use-trip-sync";
+import { useSharedPlans } from "./use-shared-plans";
+import { PlanUpdates } from "./plan-updates";
+import { AddButton, AddMenu } from "./add-menu";
+import { EventDetails } from "./event-details";
+import { attachDocuments } from "@/lib/attach-documents";
 import { openDocument } from "@/lib/open-document";
 import { downloadBlob } from "@/lib/download";
 import { tripCalendar } from "@/lib/ics";
+import { documentCategory } from "@/lib/document-filter";
+import { TRASH_DAYS } from "@/lib/trip-trash";
 import type { TripRoom } from "@/lib/room-client";
 import { AtlasMap } from "./atlas-map";
 import {
@@ -60,18 +78,36 @@ import { atlasDate, initialAtlasDay } from "@/lib/atlas-day";
 type Tab = AtlasTab;
 type Editor =
   | { type: "trip"; item?: Trip }
-  | { type: "event"; item?: TripEvent; kind?: TripEvent["kind"] }
+  | {
+      type: "event";
+      item?: TripEvent;
+      kind?: TripEvent["kind"];
+      /** Link this document to the new event once it is saved. */
+      documentId?: string;
+      /** Opened from this event's screen: go back there. */
+      returnTo?: string;
+    }
+  | { type: "add" }
+  | { type: "view"; eventId: string }
   | { type: "members" }
   | { type: "delete" }
   | { type: "about" }
   | { type: "account" }
   | { type: "more" }
   | { type: "save-copy" }
+  | { type: "trash" }
+  | { type: "invite" }
+  | { type: "join" }
   | null;
 const errorText = (error: unknown) =>
   error instanceof Error
     ? error.message
     : "Не удалось сохранить данные. Проверьте доступность хранилища браузера.";
+/** The name a Google account brings along; email accounts have none. */
+function accountName(metadata?: Record<string, unknown>): string {
+  const name = metadata?.full_name;
+  return typeof name === "string" ? name.trim().slice(0, 60) : "";
+}
 /** Today's date on this device, YYYY-MM-DD. */
 const localToday = () => new Date().toLocaleDateString("sv-SE");
 const BUSY_RECOGNITION =
@@ -90,16 +126,16 @@ export function TravelApp() {
 function TravelWorkspace() {
   const account = useCloudAccount();
   const storage = useAccountStorage();
+  const storageUserId = useStorageUserId();
   const {
     initializeTrips,
     loadTrips,
     saveTrip,
     removeTrip,
+    restoreFromTrash,
+    linkDocument,
     listDocuments,
     removeEvent,
-    getRoomCopy,
-    setRoomCopy,
-    setSelfChoice,
   } = storage;
   const [trips, setTrips] = useState<Trip[]>([]);
   const [activeId, setActiveId] = useState("");
@@ -109,6 +145,13 @@ function TravelWorkspace() {
   const [documents, setDocuments] = useState<StoredDocument[]>([]);
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [docEvent, setDocEvent] = useState<string>();
+  /** Files from the "Add" menu on their way to the documents section. */
+  const [incoming, setIncoming] = useState<{ tripId: string; files: File[] }[]>(
+    [],
+  );
+  /** Changes with each request for a new expense form; 0: just the list. */
+  const [newExpense, setNewExpense] = useState(0);
+  const expenseForms = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -118,6 +161,7 @@ function TravelWorkspace() {
   const [citiesOpen, setCitiesOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const invite = useInviteToAnswer(account.session?.user);
   const offlineReady = useOfflineShell();
   const copyInput = useRef<HTMLInputElement>(null);
   const mutation = useRef(false);
@@ -266,13 +310,24 @@ function TravelWorkspace() {
       current.map((item) => (item.id === updated.id ? updated : item)),
     );
   }
-  async function saveEvent(item: TripEvent) {
+  async function saveEvent(item: TripEvent, documentId?: string) {
     if (!trip) return;
     await commit({
       ...trip,
       events: [...trip.events.filter((e) => e.id !== item.id), item],
     });
     setDate(item.date);
+    if (!documentId) return;
+    // The event is saved: a failed link must not make the form save it twice.
+    try {
+      await linkDocument(documentId, item.id);
+      await refreshDocuments();
+      setToast("Событие добавлено, документ прикреплён.");
+    } catch (e) {
+      setError(
+        `Событие добавлено, но документ не прикрепился. ${errorText(e)}`,
+      );
+    }
   }
   async function deleteEvent(id: string) {
     if (!trip) return;
@@ -285,7 +340,9 @@ function TravelWorkspace() {
     if (!trip) return;
     try {
       downloadBlob(
-        new Blob([exportTrip(trip)], { type: "application/json" }),
+        new Blob([exportTrip(keepExpenses(trip, sharedRows))], {
+          type: "application/json",
+        }),
         `vmeste-${trip.startDate}.json`,
       );
       setToast("План сохранён в файл. Документы в него не входят.");
@@ -380,6 +437,8 @@ function TravelWorkspace() {
     if (!trip) return;
     try {
       await exclusive(() => removeTrip(trip.id));
+      // Without the trip there would be no screen to switch it off on.
+      if (locations.session?.tripId === trip.id) void locations.stop();
       const rest = trips.filter((t) => t.id !== trip.id);
       setTrips((current) => current.filter((item) => item.id !== trip.id));
       if (activeIdRef.current === trip.id) {
@@ -388,41 +447,75 @@ function TravelWorkspace() {
         setDate(next ? initialAtlasDay(next) : "");
       }
       setEditor(null);
-      setToast("Поездка и её документы удалены с устройства");
+      setToast(
+        `Поездка удалена. Вернуть её можно ${TRASH_DAYS} дней: «Ещё» → «Недавно удалённые».`,
+      );
     } catch (e) {
       setError(errorText(e));
     }
   }
-  /** Keep one own copy per shared room; saving again refreshes that copy. */
+  async function restoreTrip(key: string) {
+    const restored = await exclusive(() => restoreFromTrash(key));
+    replaceTrip(restored);
+    selectTrip(restored);
+    setToast(`Поездка «${restored.title}» возвращена.`);
+  }
+  function showFile(documentId: string) {
+    void openDocument(() => storage.getDocument(documentId), "view").catch(
+      (e) => setError(errorText(e)),
+    );
+  }
+  /** Save a copy of a shared plan unless it was edited in the meantime. */
+  async function storeCopy(next: Trip, expected: number | null): Promise<Trip> {
+    const saved = await exclusive(() =>
+      storage.applyRemoteTrip(next, expected),
+    );
+    replaceTrip(saved);
+    // The copy is saved: an unread list of files must not look like a failure.
+    void listDocuments(saved.id).then(
+      (items) => {
+        if (activeIdRef.current === saved.id) setDocuments(items);
+      },
+      (e) => setError(errorText(e)),
+    );
+    return saved;
+  }
+  const copies = roomCopies({
+    userId: account.session?.user.id,
+    storage,
+    store: storeCopy,
+  });
   async function saveRoomCopy(room: TripRoom): Promise<string> {
-    const copyId = await getRoomCopy(room.id);
-    const existing = trips.find((item) => item.id === copyId);
-    const { revision: _shared, ...plan } = room.trip;
-    const copy: Trip = existing
-      ? {
-          ...plan,
-          id: existing.id,
-          revision: existing.revision,
-          // Room plans carry no expenses: keep the ones noted in this copy.
-          ...(existing.expenses ? { expenses: existing.expenses } : {}),
-        }
-      : { ...plan, id: crypto.randomUUID() };
-    const saved = await commit(copy);
-    await setRoomCopy(room.id, saved.id);
-    // The organizer linked this account to a person: that person is "me".
-    const myPerson = room.links.find(
-      (link) => link.user_id === account.session?.user.id,
-    )?.person_id;
-    if (myPerson && !existing)
-      await setSelfChoice(saved.id, { memberId: myPerson, onlyMine: false });
-    return existing
-      ? `Ваша копия «${saved.title}» обновлена по общему плану.`
-      : `План «${saved.title}» сохранён в ваши поездки: он доступен на карте и без интернета.`;
+    return (await copies.saveCopy(room)).message;
+  }
+  async function openSharedPlan(room: TripRoom) {
+    const { trip: shared, message } = await copies.openShared(room);
+    if (invited) invite.hide();
+    replaceTrip(shared);
+    selectTrip(shared);
+    setToast(message);
   }
   function showDocuments(eventId?: string) {
     setDocEvent(eventId);
     setTab("documents");
   }
+  function uploadFiles(files: File[]) {
+    if (!trip) return;
+    navigate("documents");
+    setIncoming((current) => [...current, { tripId: trip.id, files }]);
+  }
+  /** Files for an event of the plan are only kept with it, not recognised. */
+  async function attachFiles(eventId: string, files: File[]) {
+    if (!trip) return;
+    try {
+      await attachDocuments(storage, trip.id, eventId, files);
+      setToast(files.length > 1 ? "Файлы прикреплены." : "Файл прикреплён.");
+    } finally {
+      await refreshDocuments();
+    }
+  }
+  const attachFromCard = (eventId: string, files: File[]) =>
+    void attachFiles(eventId, files).catch((e) => setError(errorText(e)));
   const queue = useCloudRecognition({
     documents,
     userId: account.session?.user.id,
@@ -461,6 +554,48 @@ function TravelWorkspace() {
         `«${titles[0]}» изменили на двух устройствах. Ваша версия сохранена отдельной копией.`,
       ),
   });
+  const shared = useSharedPlans({
+    userId: account.session?.user.id,
+    trips,
+    trip,
+    storage,
+    syncStatus: sync,
+    canApply: () => !mutation.current && recognitionCount.current === 0,
+    apply: storeCopy,
+    onUpdated: (updated) =>
+      setToast(
+        updated.length === 1
+          ? `Организатор обновил план «${updated[0].title}».`
+          : `Обновлены общие планы: ${updated.map((item) => `«${item.title}»`).join(", ")}.`,
+      ),
+  });
+  /** The notice goes away with its button: keep the keyboard in the plan. */
+  const answerNotice = (task: Promise<unknown>) =>
+    void task
+      .then(() => document.getElementById("main-content")?.focus())
+      .catch((e) => setError(errorText(e)));
+  async function settlePlans(room: TripRoom, choice: Promise<string>) {
+    setToast(await choice);
+    shared.settle(room);
+  }
+  /** The person may have settled the difference in the dialog just closed. */
+  function recheckProblem() {
+    if (shared.problem) shared.recheck(shared.problem);
+  }
+  const expenseRoom = useSharedExpenses({
+    userId: storageUserId,
+    tripId: trip?.id,
+    storage,
+    active: tab === "expenses",
+  });
+  const locations = useLocations({
+    userId: account.session?.user.id,
+    tripId: trip?.id,
+    storage,
+    active: tab === "where",
+  });
+  /** Everything the person sees in the expenses, for full copies and counts. */
+  const sharedRows = [...keptRows(expenseRoom.book), ...expenseRoom.closed];
   const days = trip ? daysOfTrip(trip.startDate, trip.endDate) : [];
   const selectedDate = days.includes(date) ? date : (trip?.startDate ?? "");
 
@@ -469,7 +604,14 @@ function TravelWorkspace() {
     setTab(next);
     setEditor(null);
     setPanelExpanded(false);
+    setNewExpense(0);
     if (next === "documents") setDocEvent(undefined);
+  }
+  /** The place may be shown to the friends of another trip. */
+  function openOwnPlace() {
+    const shownIn = trips.find((item) => item.id === locations.session?.tripId);
+    if (shownIn && shownIn.id !== trip?.id) selectTrip(shownIn);
+    navigate("where");
   }
   function openRooms() {
     setEditor(null);
@@ -479,7 +621,39 @@ function TravelWorkspace() {
     setEditor(null);
     input?.click();
   }
-  const editEvent = (item: TripEvent) => setEditor({ type: "event", item });
+  /** Invites need the server: without a session say so instead of nothing. */
+  function openInvites(type: "invite" | "join") {
+    setEditor(userId ? { type } : null);
+    if (!userId)
+      setToast("Нет связи с аккаунтом. Подключитесь к интернету и повторите.");
+  }
+  /** The room is gone: its expenses go on as this trip's own. */
+  async function keepSharedExpenses() {
+    if (!trip) return;
+    await commit(keepExpenses(trip, expenseRoom.closed));
+    await expenseRoom.forgetClosed();
+  }
+  /** What the person tapped to open the event: the keyboard returns there. */
+  const viewedFrom = useRef<Element | null>(null);
+  function viewEvent(item: TripEvent) {
+    viewedFrom.current = document.activeElement;
+    setEditor({ type: "view", eventId: item.id });
+  }
+  function closeEvent() {
+    setEditor(null);
+    const from = viewedFrom.current;
+    // The page is reachable again only after the dialog has gone.
+    setTimeout(() => {
+      if (from instanceof HTMLElement && from.isConnected) from.focus();
+    });
+  }
+  const userId = account.session?.user.id;
+  const { problem } = shared;
+  const viewed =
+    editor?.type === "view"
+      ? trip?.events.find((event) => event.id === editor.eventId)
+      : undefined;
+  const invited = invite.waiting && !editor && !loading;
   const today = trip ? atlasDate(trip.timeZone) : "";
   /** The map lives in its own section, opened from "Ещё"; the plan is a plain list. */
   const mapMode = tab === "map" && !!trip;
@@ -503,7 +677,7 @@ function TravelWorkspace() {
             date={selectedDate}
             onSelectEvent={(eventId) => {
               const item = trip.events.find((event) => event.id === eventId);
-              if (item) editEvent(item);
+              if (item) viewEvent(item);
             }}
           />
         </div>
@@ -521,7 +695,7 @@ function TravelWorkspace() {
         <AtlasTravelers
           trip={trip}
           onPeople={() => navigate("people")}
-          onInvite={openRooms}
+          onInvite={() => openInvites("invite")}
         />
       ) : null}
       <main
@@ -561,7 +735,23 @@ function TravelWorkspace() {
                 : "Содержимое поездки"
             }
           >
-            {tab === "plan" || tab === "map" ? (
+            {tab === "where" ? (
+              <Where
+                key={trip.id}
+                tripId={trip.id}
+                tripTitle={trip.title}
+                userId={userId}
+                locations={locations}
+                onInvite={() => openInvites("invite")}
+              />
+            ) : (
+              <SharingNotice
+                session={locations.session}
+                onOpen={openOwnPlace}
+                onStop={() => void locations.stop()}
+              />
+            )}
+            {tab === "where" ? null : tab === "plan" || tab === "map" ? (
               <PlanPanel
                 trip={shown}
                 documents={documents}
@@ -571,14 +761,40 @@ function TravelWorkspace() {
                 expanded={panelExpanded}
                 filter={mineFilter}
                 notice={
-                  backup && !documentsLoading ? (
-                    <BackupReminder
-                      state={backup}
+                  <>
+                    <PlanUpdates
+                      changes={shared.changes}
+                      problem={problem}
+                      own={problem?.room.owner_id === userId}
                       busy={busy}
-                      onBackup={() => void downloadBackup()}
-                      onLater={reminder.snooze}
+                      onSeen={() => answerNotice(shared.markSeen())}
+                      onTake={() =>
+                        problem &&
+                        answerNotice(
+                          settlePlans(problem.room, saveRoomCopy(problem.room)),
+                        )
+                      }
+                      onKeep={() =>
+                        problem &&
+                        answerNotice(
+                          settlePlans(
+                            problem.room,
+                            copies.keepMine(problem.room),
+                          ),
+                        )
+                      }
+                      onInvite={() => openInvites("invite")}
+                      onRooms={openRooms}
                     />
-                  ) : null
+                    {backup && !documentsLoading ? (
+                      <BackupReminder
+                        state={backup}
+                        busy={busy}
+                        onBackup={() => void downloadBackup()}
+                        onLater={reminder.snooze}
+                      />
+                    ) : null}
+                  </>
                 }
                 onToggleExpanded={
                   mapMode
@@ -587,15 +803,8 @@ function TravelWorkspace() {
                 }
                 onDate={setDate}
                 onShowMap={mapMode ? undefined : () => navigate("map")}
-                onEvent={editEvent}
-                onAddEvent={() => setEditor({ type: "event" })}
-                onDocuments={showDocuments}
-                onOpenDocument={(documentId) =>
-                  void openDocument(
-                    () => storage.getDocument(documentId),
-                    "view",
-                  ).catch((e) => setError(errorText(e)))
-                }
+                onEvent={viewEvent}
+                onOpenDocument={showFile}
               />
             ) : tab === "tickets" ? (
               <>
@@ -603,9 +812,13 @@ function TravelWorkspace() {
                 <Tickets
                   trip={shown}
                   documents={documents}
-                  onEdit={editEvent}
+                  onEvent={viewEvent}
                   onAdd={() => setEditor({ type: "event", kind: "flight" })}
-                  onDocuments={showDocuments}
+                  onUpload={uploadFiles}
+                  onAttach={attachFromCard}
+                  onOpenDocument={showFile}
+                  onlyMine={shown !== trip}
+                  onCosts={() => navigate("expenses")}
                 />
               </>
             ) : tab === "stays" ? (
@@ -614,33 +827,60 @@ function TravelWorkspace() {
                 <Accommodation
                   trip={shown}
                   documents={documents}
-                  onEdit={editEvent}
+                  onEvent={viewEvent}
                   onAdd={() => setEditor({ type: "event", kind: "stay" })}
-                  onDocuments={showDocuments}
+                  onUpload={uploadFiles}
+                  onAttach={attachFromCard}
+                  onOpenDocument={showFile}
+                  onlyMine={shown !== trip}
+                  onCosts={() => navigate("expenses")}
                 />
               </>
             ) : tab === "people" ? (
-              <People
-                trip={trip}
-                documents={documents}
-                onPeopleApplied={async () => {
-                  setTrips(sortTrips(await loadTrips()));
-                  await refreshDocuments();
-                }}
-                onSaveTrip={async (next) => {
-                  await commit(next);
-                }}
-                onEditMembers={() => setEditor({ type: "members" })}
-                onOpenRooms={openRooms}
-                onEvent={editEvent}
-                onDocuments={showDocuments}
-              />
+              <>
+                <WhereLink onOpen={() => navigate("where")} />
+                <People
+                  trip={trip}
+                  documents={documents}
+                  onPeopleApplied={async (_updated, merged) => {
+                    if (merged && expenseRoom.status !== "none")
+                      await expenseRoom.change((book) =>
+                        movePerson(
+                          book,
+                          merged.keepId,
+                          merged.mergeIds,
+                          storageUserId,
+                        ),
+                      );
+                    setTrips(sortTrips(await loadTrips()));
+                    await refreshDocuments();
+                  }}
+                  onSaveTrip={async (next) => {
+                    await commit(next);
+                  }}
+                  onEditMembers={() => setEditor({ type: "members" })}
+                  onInvite={() => openInvites("invite")}
+                  onOpenRooms={openRooms}
+                  onEvent={viewEvent}
+                  onDocuments={showDocuments}
+                />
+              </>
             ) : tab === "documents" ? (
               <Documents
                 key={`${trip.id}-${docEvent ?? "all"}`}
                 trip={trip}
                 documents={documents}
                 eventId={docEvent}
+                incoming={
+                  docEvent
+                    ? undefined
+                    : incoming.find((batch) => batch.tripId === trip.id)?.files
+                }
+                onIncomingTaken={(files) =>
+                  setIncoming((current) =>
+                    current.filter((batch) => batch.files !== files),
+                  )
+                }
                 onRefresh={refreshDocuments}
                 onImported={recognitionImported}
                 onProcessing={recognitionProcessing}
@@ -648,6 +888,20 @@ function TravelWorkspace() {
                 operation={documentOperation}
                 queueBusy={queue.applying}
                 queueError={queue.queueError}
+                onShowAll={() => showDocuments()}
+                onAddManually={(document) => {
+                  const category = documentCategory(document, trip);
+                  setEditor({
+                    type: "event",
+                    documentId: document.id,
+                    kind:
+                      category === "tickets"
+                        ? "flight"
+                        : category === "stays"
+                          ? "stay"
+                          : undefined,
+                  });
+                }}
                 onPlan={(eventId) => {
                   const item = trip.events.find(
                     (event) => event.id === eventId,
@@ -657,31 +911,60 @@ function TravelWorkspace() {
                 }}
               />
             ) : tab === "expenses" ? (
-              <Expenses
-                trip={trip}
-                me={self.me}
-                onSave={async (expenses) => {
-                  await commit({ ...trip, expenses });
-                }}
-                onEditMembers={() => setEditor({ type: "members" })}
-              />
+              <>
+                <TripCosts
+                  key={trip.id}
+                  trip={trip}
+                  onPrice={async (eventId, price) => {
+                    await commit(withPrice(trip, eventId, price));
+                  }}
+                />
+                <Expenses
+                  key={newExpense}
+                  startNew={newExpense > 0}
+                  trip={trip}
+                  me={self.me}
+                  userId={storageUserId}
+                  shared={expenseRoom}
+                  onSave={async (expenses) => {
+                    await commit({ ...trip, expenses });
+                  }}
+                  onKeepShared={keepSharedExpenses}
+                  onMe={(memberId) =>
+                    self.update({ memberId, onlyMine: self.onlyMine })
+                  }
+                  onInvite={() => openInvites("invite")}
+                  onEditMembers={() => setEditor({ type: "members" })}
+                />
+              </>
             ) : (
               <Places
                 trip={trip}
-                onEdit={editEvent}
+                onEvent={viewEvent}
                 onAdd={() => setEditor({ type: "event" })}
               />
             )}
           </section>
         ) : (
-          <EmptyTrips
-            failed={Boolean(error)}
-            busy={busy}
-            onCreate={() => setEditor({ type: "trip" })}
-            onOpenCopy={() => pickFile(copyInput.current)}
-          />
+          <>
+            <SharingNotice
+              session={locations.session}
+              onStop={() => void locations.stop()}
+            />
+            <EmptyTrips
+              failed={Boolean(error)}
+              busy={busy}
+              onCreate={() => setEditor({ type: "trip" })}
+              onJoin={() => openInvites("join")}
+              onOpenCopy={() => pickFile(copyInput.current)}
+              onTrash={() => setEditor({ type: "trash" })}
+            />
+          </>
         )}
       </main>
+      {trip && !loading && !["documents", "expenses", "where"].includes(tab) ? (
+        <AddButton onClick={() => setEditor({ type: "add" })} />
+      ) : null}
       <AtlasNavigation
         tab={tab}
         disabled={!trip || loading}
@@ -707,7 +990,10 @@ function TravelWorkspace() {
       {roomsOpen && account.session ? (
         <Dialog
           title="Комнаты и приглашения"
-          onClose={() => setRoomsOpen(false)}
+          onClose={() => {
+            setRoomsOpen(false);
+            recheckProblem();
+          }}
           wide
         >
           <RoomsHub
@@ -717,8 +1003,40 @@ function TravelWorkspace() {
             open
             onToggle={(open) => setRoomsOpen(open)}
             onSaveCopy={saveRoomCopy}
+            links={storage}
           />
         </Dialog>
+      ) : null}
+      {editor?.type === "invite" && trip && userId ? (
+        <InviteDialog
+          userId={userId}
+          trip={trip}
+          links={storage}
+          onRooms={openRooms}
+          onClose={() => {
+            setEditor(null);
+            recheckProblem();
+          }}
+        />
+      ) : null}
+      {userId && (invited || editor?.type === "join") ? (
+        <JoinDialog
+          key={`${userId}-${invite.code}`}
+          userId={userId}
+          code={editor?.type === "join" ? null : invite.code}
+          broken={invited && invite.broken}
+          suggestedName={accountName(account.session?.user.user_metadata)}
+          onOpenPlan={openSharedPlan}
+          onJoined={invite.settle}
+          onDecline={() => {
+            setEditor(null);
+            if (invited) invite.decline();
+          }}
+          onClose={() => {
+            setEditor(null);
+            if (invited) invite.hide();
+          }}
+        />
       ) : null}
       {peopleOpen ? (
         <Dialog title="Все участники" onClose={() => setPeopleOpen(false)} wide>
@@ -770,6 +1088,17 @@ function TravelWorkspace() {
         <MoreMenu
           trip={trip}
           documentsCount={documentsLoading ? null : documents.length}
+          expensesCount={
+            new Set(
+              [
+                ...(trip?.expenses ?? []),
+                ...sharedRows.map((row) => row.expense),
+              ].map((expense) => expense.id),
+            ).size
+          }
+          sharingPlace={
+            !!locations.session && locations.session.phase !== "stopping"
+          }
           onlyMine={self.onlyMine}
           busy={busy}
           offlineReady={offlineReady}
@@ -780,9 +1109,10 @@ function TravelWorkspace() {
           )}
           onClose={() => setEditor(null)}
           onNavigate={navigate}
-          onAddEvent={() => setEditor({ type: "event" })}
+          onAdd={() => setEditor({ type: "add" })}
           onTripSettings={() => trip && setEditor({ type: "trip", item: trip })}
           onNewTrip={() => setEditor({ type: "trip" })}
+          onInvite={() => openInvites("invite")}
           onRooms={openRooms}
           onPeople={() => {
             setEditor(null);
@@ -802,6 +1132,7 @@ function TravelWorkspace() {
             downloadCalendar();
           }}
           onOpenCopy={() => pickFile(copyInput.current)}
+          onTrash={() => setEditor({ type: "trash" })}
           onAbout={() => setEditor({ type: "about" })}
         />
       ) : null}
@@ -827,9 +1158,50 @@ function TravelWorkspace() {
           date={selectedDate}
           item={editor.item}
           initialKind={editor.kind}
-          onSave={saveEvent}
-          onDelete={deleteEvent}
+          onSave={(item) => saveEvent(item, editor.documentId)}
+          onDelete={async (id) => {
+            await deleteEvent(id);
+            setEditor({ ...editor, returnTo: undefined });
+          }}
+          onClose={() =>
+            setEditor((current) =>
+              current?.type === "event" && current.returnTo
+                ? { type: "view", eventId: current.returnTo }
+                : null,
+            )
+          }
+        />
+      ) : editor?.type === "add" && trip ? (
+        <AddMenu
+          date={selectedDate}
+          busy={busy}
+          onFiles={uploadFiles}
+          onEvent={(kind) => setEditor({ type: "event", kind })}
+          onPerson={() => setEditor({ type: "members" })}
+          onExpense={() => {
+            navigate("expenses");
+            setNewExpense(++expenseForms.current);
+          }}
           onClose={() => setEditor(null)}
+        />
+      ) : viewed && trip ? (
+        <EventDetails
+          key={viewed.id}
+          trip={trip}
+          event={viewed}
+          documents={documents}
+          onOpenDocument={(id) =>
+            openDocument(() => storage.getDocument(id), "view")
+          }
+          onManageFiles={() => {
+            setEditor(null);
+            showDocuments(viewed.id);
+          }}
+          onAttach={(files) => attachFiles(viewed.id, files)}
+          onEdit={() =>
+            setEditor({ type: "event", item: viewed, returnTo: viewed.id })
+          }
+          onClose={closeEvent}
         />
       ) : editor?.type === "members" && trip ? (
         <MembersEditor
@@ -845,6 +1217,12 @@ function TravelWorkspace() {
           busy={busy}
           onClose={() => setEditor(null)}
           onConfirm={() => void deleteTrip()}
+        />
+      ) : editor?.type === "trash" ? (
+        <TrashDialog
+          busy={busy}
+          onRestore={restoreTrip}
+          onClose={() => setEditor(null)}
         />
       ) : editor?.type === "about" ? (
         <AboutDialog

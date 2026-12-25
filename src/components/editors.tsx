@@ -2,7 +2,12 @@
 import { useState, type FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Dialog, Field, FormError } from "./dialog";
+import { PriceFields } from "./price-fields";
 import { ZoneSelect } from "./zone-select";
+import { eventZones, routeZoneFix, zoneOfPlace } from "@/lib/city-zones";
+import { isTravel } from "@/lib/event-facts";
+import { priceFromForm, usualCurrency } from "@/lib/trip-costs";
+import { zoneCity } from "@/lib/time-zones";
 import {
   deviceTimeZone,
   eventKinds,
@@ -95,6 +100,10 @@ export function TripEditor({
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [startDate, setStartDate] = useState(item?.startDate ?? "");
+  const [destination, setDestination] = useState(item?.destination ?? "");
+  /** Null until chosen by hand: then the zone follows the destination. */
+  const [pickedZone, setPickedZone] = useState(item?.timeZone ?? null);
+  const tripZone = pickedZone ?? zoneOfPlace(destination) ?? deviceTimeZone();
   async function submit(submitEvent: FormEvent<HTMLFormElement>) {
     submitEvent.preventDefault();
     const form = new FormData(submitEvent.currentTarget);
@@ -103,6 +112,8 @@ export function TripEditor({
     try {
       await onSave(
         parseTrip({
+          // Expenses and the link to a shared plan have no fields here.
+          ...item,
           id: item?.id ?? crypto.randomUUID(),
           title: form.get("title"),
           destination: form.get("destination"),
@@ -111,7 +122,6 @@ export function TripEditor({
           timeZone: form.get("timeZone"),
           members: item?.members ?? [{ id: crypto.randomUUID(), name: "Вы" }],
           events: item?.events ?? [],
-          ...(item?.revision === undefined ? {} : { revision: item.revision }),
         }),
       );
       onClose();
@@ -146,7 +156,8 @@ export function TripEditor({
         <Field label="Город или направление">
           <input
             name="destination"
-            defaultValue={item?.destination}
+            value={destination}
+            onChange={(event) => setDestination(event.target.value)}
             placeholder="Рим, Италия"
             maxLength={160}
             required
@@ -178,7 +189,8 @@ export function TripEditor({
         >
           <ZoneSelect
             name="timeZone"
-            defaultValue={item?.timeZone ?? deviceTimeZone()}
+            value={tripZone}
+            onChange={setPickedZone}
             inUse={[deviceTimeZone()]}
           />
         </Field>
@@ -251,12 +263,57 @@ export function EventEditor({
     item?.timeZone ?? "",
     item?.endTimeZone ?? "",
   ];
-  const ownZones =
-    !!item &&
-    (item.timeZone !== trip.timeZone ||
-      (!!item.endTimeZone && item.endTimeZone !== trip.timeZone));
-  /** New events get defaults for their kind; a kind change resets them. */
-  const fresh = item ? "saved" : kind;
+  const [title, setTitle] = useState(item?.title ?? "");
+  const [eventDate, setEventDate] = useState(day);
+  /** Null until typed or picked: then defaults follow the kind and route. */
+  const [typedTime, setTypedTime] = useState(item?.time ?? null);
+  const [typedEnd, setTypedEnd] = useState(item ? (item.endLocal ?? "") : null);
+  const [pickedStart, setPickedStart] = useState(item?.timeZone ?? null);
+  const [pickedEnd, setPickedEnd] = useState(item?.endTimeZone ?? null);
+  const endValue =
+    typedEnd ??
+    (kind === "stay" && eventDate && nextDay(eventDate) <= trip.endDate
+      ? `${nextDay(eventDate)}T12:00`
+      : "");
+  const travel = isTravel(kind);
+  /** A stay's zone says nothing about a ticket: let the route decide. */
+  function changeKind(next: TripEvent["kind"]) {
+    if (isTravel(next) && !travel) {
+      setPickedStart(null);
+      setPickedEnd(null);
+    }
+    setKind(next);
+  }
+  const suggested = eventZones(kind, title, trip.timeZone);
+  const zones = {
+    start: pickedStart ?? suggested.start,
+    end: pickedEnd ?? suggested.end,
+  };
+  const zoneFix = travel ? routeZoneFix(title, zones, eventDate) : null;
+  const ownZones = zones.start !== trip.timeZone || zones.end !== trip.timeZone;
+  const startZoneSelect = (
+    <Field label={`${form.start}: часовой пояс`}>
+      <ZoneSelect
+        name="timeZone"
+        value={zones.start}
+        onChange={setPickedStart}
+        inUse={zonesInUse}
+        day={day}
+      />
+    </Field>
+  );
+  const endZoneSelect = (
+    <Field label={`${form.end}: часовой пояс`}>
+      <ZoneSelect
+        name="endTimeZone"
+        value={zones.end}
+        onChange={setPickedEnd}
+        inUse={zonesInUse}
+        day={day}
+        required={!!endValue}
+      />
+    </Field>
+  );
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -264,6 +321,7 @@ export function EventEditor({
     setError("");
     const endLocal = String(form.get("endLocal") || "");
     try {
+      const price = priceFromForm(form);
       const data = {
         id: item?.id ?? crypto.randomUUID(),
         kind: form.get("kind"),
@@ -275,6 +333,7 @@ export function EventEditor({
         details: form.get("details"),
         memberIds: form.getAll("members"),
         ...(endLocal ? { endLocal, endTimeZone: form.get("endTimeZone") } : {}),
+        ...(price ? { price } : {}),
       };
       const validated = parseTrip({
         ...trip,
@@ -300,7 +359,11 @@ export function EventEditor({
   }
   return (
     <Dialog
-      title={item ? "Редактировать событие" : "Добавить событие"}
+      title={
+        item
+          ? "Изменить событие"
+          : `Добавить: ${eventKinds[kind].toLocaleLowerCase("ru")}`
+      }
       onClose={onClose}
       wide
       dirty={dirty}
@@ -312,7 +375,7 @@ export function EventEditor({
               name="kind"
               value={kind}
               onChange={(event) =>
-                setKind(event.target.value as TripEvent["kind"])
+                changeKind(event.target.value as TripEvent["kind"])
               }
             >
               {Object.entries(eventKinds).map(([key, label]) => (
@@ -325,7 +388,8 @@ export function EventEditor({
           <Field label={form.title}>
             <input
               name="title"
-              defaultValue={item?.title}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
               placeholder={form.titleHint}
               maxLength={160}
               required
@@ -340,41 +404,61 @@ export function EventEditor({
               name="date"
               min={trip.startDate}
               max={trip.endDate}
-              defaultValue={day}
+              value={eventDate}
+              onChange={(event) => setEventDate(event.target.value)}
               required
             />
           </Field>
           <Field label={`${form.start}: время`}>
             <input
-              key={fresh}
               type="time"
               name="time"
-              defaultValue={item?.time ?? form.startTime}
+              value={typedTime ?? form.startTime}
+              onChange={(event) => setTypedTime(event.target.value)}
               required
             />
           </Field>
         </div>
+        {travel ? startZoneSelect : null}
         <Field
           label={form.end}
           hint={
             kind === "stay"
               ? "Дата и время выезда."
-              : "Необязательно. Местное время."
+              : travel
+                ? "Необязательно. Местное время, как в билете."
+                : "Необязательно. Местное время."
           }
         >
           <input
-            key={fresh}
             type="datetime-local"
             name="endLocal"
-            defaultValue={
-              item
-                ? item.endLocal
-                : kind === "stay" && nextDay(day) <= trip.endDate
-                  ? `${nextDay(day)}T12:00`
-                  : undefined
-            }
+            value={endValue}
+            onChange={(event) => setTypedEnd(event.target.value)}
           />
         </Field>
+        {travel ? endZoneSelect : null}
+        {zoneFix ? (
+          <div className="zone-fix" role="status">
+            <p>
+              В билете время местное: {form.start.toLowerCase()} —{" "}
+              {zoneCity(zoneFix.start) || "выберите сами"},{" "}
+              {form.end.toLowerCase()} —{" "}
+              {zoneCity(zoneFix.end) || "выберите сами"}.
+            </p>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => {
+                setPickedStart(zoneFix.start || null);
+                setPickedEnd(zoneFix.end || null);
+                setDirty(true);
+              }}
+            >
+              Поставить эти пояса
+            </button>
+          </div>
+        ) : null}
         <Field label={form.location}>
           <input
             name="location"
@@ -383,34 +467,29 @@ export function EventEditor({
             maxLength={300}
           />
         </Field>
-        <details className="form-more" open={ownZones}>
-          <summary>Часовые пояса и заметки</summary>
-          <div className="form-grid">
-            <Field label={`Пояс: ${form.start.toLowerCase()}`}>
-              <ZoneSelect
-                name="timeZone"
-                defaultValue={item?.timeZone ?? trip.timeZone}
-                inUse={zonesInUse}
-              />
-            </Field>
-            <Field label={`Пояс: ${form.end.toLowerCase()}`}>
-              <ZoneSelect
-                name="endTimeZone"
-                defaultValue={item?.endTimeZone ?? trip.timeZone}
-                inUse={zonesInUse}
-              />
-            </Field>
-          </div>
-          <Field label="Заметки">
-            <textarea
-              name="details"
-              defaultValue={item?.details}
-              placeholder={form.notes}
-              rows={3}
-              maxLength={2000}
-            />
-          </Field>
-        </details>
+        <PriceFields
+          kind={kind}
+          price={item?.price}
+          currency={usualCurrency(trip)}
+        />
+        <Field label="Заметки">
+          <textarea
+            name="details"
+            defaultValue={item?.details}
+            placeholder={form.notes}
+            rows={3}
+            maxLength={2000}
+          />
+        </Field>
+        {travel ? null : (
+          <details className="form-more" open={ownZones}>
+            <summary>Часовой пояс: {zoneCity(zones.start)}</summary>
+            <div className="form-grid">
+              {startZoneSelect}
+              {endZoneSelect}
+            </div>
+          </details>
+        )}
         {trip.members.length ? (
           <fieldset className="member-checks">
             <legend>Кто участвует</legend>
@@ -585,8 +664,8 @@ export function MembersEditor({
     <Dialog title="Участники поездки" onClose={onClose} dirty={dirty}>
       <p className="muted">
         Новый участник сохраняется сразу. Имя можно исправить прямо в списке —
-        отметки в событиях сохранятся. Пригласить людей в общий план можно через
-        «Комнаты и приглашения».
+        отметки в событиях сохранятся. Позвать людей в общий план можно ссылкой:
+        «Ещё» → «Пригласить друзей».
       </p>
       <div className="member-list">
         {members.map((member, index) => (

@@ -12,6 +12,22 @@ export const CURRENCIES = [
   "AED",
   "GBP",
 ] as const;
+export const DEFAULT_CURRENCY = "EUR";
+/** The usual currencies, and the current one when it is not among them. */
+export function currencyOptions(current: string): readonly string[] {
+  return CURRENCIES.some((code) => code === current)
+    ? CURRENCIES
+    : [current, ...CURRENCIES];
+}
+
+/** An amount in minor units with its currency. */
+export const moneySchema = z
+  .object({
+    amount: z.number().int().positive().max(MAX_AMOUNT_MINOR),
+    currency: z.string().regex(/^[A-Z]{3}$/),
+  })
+  .strict();
+export type Money = z.infer<typeof moneySchema>;
 
 const id = z.string().min(1).max(100);
 export const expenseSchema = z
@@ -23,6 +39,8 @@ export const expenseSchema = z
     paidBy: id,
     splitAmong: z.array(id).min(1).max(50),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    /** Money handed back: evens out a debt, is not spent on the trip. */
+    kind: z.literal("repayment").optional(),
   })
   .strict();
 export type Expense = z.infer<typeof expenseSchema>;
@@ -97,19 +115,19 @@ export function settleUp(expenses: readonly Expense[]): Transfer[] {
   return transfers;
 }
 
-/** Totals spent per currency, largest first. */
-export function totals(
-  expenses: readonly Expense[],
-): { currency: string; amount: number }[] {
+/** Sums per currency, largest first. Currencies are never converted. */
+export function sumByCurrency(items: readonly Money[]): Money[] {
   const sums = new Map<string, number>();
-  for (const expense of expenses)
-    sums.set(
-      expense.currency,
-      (sums.get(expense.currency) ?? 0) + expense.amount,
-    );
+  for (const { currency, amount } of items)
+    sums.set(currency, (sums.get(currency) ?? 0) + amount);
   return [...sums]
     .map(([currency, amount]) => ({ currency, amount }))
     .sort((a, b) => b.amount - a.amount);
+}
+
+/** Totals spent per currency; repayments are not spending. */
+export function totals(expenses: readonly Expense[]): Money[] {
+  return sumByCurrency(expenses.filter((item) => item.kind !== "repayment"));
 }
 
 /** "12,50", "12.5", "1 250" → minor units; null when it is not an amount. */
@@ -128,6 +146,46 @@ export function amountInput(minor: number): string {
   return cents ? `${whole},${String(cents).padStart(2, "0")}` : String(whole);
 }
 
+/**
+ * The debt is paid back: `from` gave `to` the money. Both may mark it on their
+ * phones, so the id comes from the debt and the list it was counted from: the
+ * second mark is the same entry, not another payment.
+ */
+export async function repayment(
+  transfer: Transfer,
+  expenses: readonly Expense[],
+  date: string,
+): Promise<Expense> {
+  // Other currencies have nothing to do with this debt.
+  const list = expenses
+    .filter((item) => item.currency === transfer.currency)
+    .map((item) => `${item.id}:${item.amount}`)
+    .sort();
+  const bytes = new TextEncoder().encode(
+    JSON.stringify([
+      transfer.from,
+      transfer.to,
+      transfer.currency,
+      transfer.amount,
+      list,
+    ]),
+  );
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const id = [...hash.slice(0, 16)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  return {
+    id: `repaid-${id}`,
+    title: "Возврат долга",
+    amount: transfer.amount,
+    currency: transfer.currency,
+    paidBy: transfer.from,
+    splitAmong: [transfer.to],
+    date,
+    kind: "repayment",
+  };
+}
+
 export function formatMoney(minor: number, currency: string): string {
   try {
     return new Intl.NumberFormat("ru-RU", {
@@ -139,4 +197,9 @@ export function formatMoney(minor: number, currency: string): string {
   } catch {
     return `${amountInput(minor)} ${currency}`;
   }
+}
+
+/** "500 € · 120 ₼": every currency on its own. */
+export function formatSums(sums: readonly Money[]): string {
+  return sums.map((sum) => formatMoney(sum.amount, sum.currency)).join(" · ");
 }

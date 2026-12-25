@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import { openDB, type IDBPDatabase } from "idb";
 import { RECOGNITION_RETRY_DELAY_MS } from "./recognition-common";
 import {
   documentPeople,
@@ -9,6 +9,7 @@ import {
 } from "./document-people";
 import {
   parseTrip,
+  linkedEventIds,
   validateDocument,
   type Trip,
   type StoredDocument,
@@ -31,13 +32,22 @@ import {
   type RecognitionResult,
 } from "./recognition";
 import { parseCityDirectory, type CityDirectory } from "./cities";
+import { parseBook, type ExpenseBook } from "./expense-book";
+import {
+  PEOPLE_DIRECTORY_KEY,
+  ROOM_COPIES_KEY,
+  SELF_CHOICES_KEY,
+  type VmesteDatabase,
+} from "./storage-schema";
+import { createTripTrash, moveTripToTrash } from "./trip-trash";
 
+/** Shared expenses of a room as known on this device. */
+const EXPENSE_BOOK_KEY = "expense-book:";
+/** One entry per room: a plan may take up to a megabyte. */
+const SEEN_PLAN_KEY = "seen-plan:";
 const REMEMBERED_PLACES_KEY = "remembered-places";
-const ROOM_COPIES_KEY = "room-copies";
-const SELF_CHOICES_KEY = "self-choices";
 const BACKUPS_KEY = "backups";
 const SYNC_STATE_KEY = "sync-state";
-const PEOPLE_DIRECTORY_KEY = "people-directory";
 const PEOPLE_SYNC_KEY = "people-sync-state";
 const CITY_DIRECTORY_KEY = "city-directory";
 
@@ -78,17 +88,6 @@ export class TripConflictError extends Error {
 /** Every stored write bumps the revision so stale copies cannot overwrite it. */
 function nextRevision(updated: Trip, current: Trip | undefined): Trip {
   return { ...updated, revision: (current?.revision ?? 0) + 1 };
-}
-
-interface VmesteDatabase extends DBSchema {
-  trips: { key: string; value: Trip };
-  /** "initialized" flag and remembered map points (see atlas-map). */
-  settings: { key: string; value: boolean | Record<string, unknown> };
-  documents: {
-    key: string;
-    value: StoredDocument;
-    indexes: { "by-trip": string };
-  };
 }
 
 export type DocumentPeopleSelection = {
@@ -132,7 +131,11 @@ export function createAccountStorage(userId: string) {
     return connection;
   }
 
+  const { purgeExpiredTrash, ...trash } = createTripTrash(database);
+
   async function initializeTrips(): Promise<Trip[]> {
+    // Cleaning old entries must never stop the trips from opening.
+    await purgeExpiredTrash().catch(() => undefined);
     const db = await database();
     const transaction = db.transaction(["trips", "settings"], "readwrite");
     void transaction.done.catch(() => undefined);
@@ -672,6 +675,14 @@ export function createAccountStorage(userId: string) {
     return typeof tripId === "string" ? tripId : undefined;
   }
 
+  /** Shared rooms whose plan this local trip holds, own rooms included. */
+  async function getTripRooms(tripId: string): Promise<string[]> {
+    const db = await database();
+    const copies = await db.get("settings", ROOM_COPIES_KEY);
+    if (typeof copies !== "object" || copies === null) return [];
+    return Object.keys(copies).filter((roomId) => copies[roomId] === tripId);
+  }
+
   async function setRoomCopy(roomId: string, tripId: string): Promise<void> {
     const db = await database();
     const transaction = db.transaction("settings", "readwrite");
@@ -682,6 +693,61 @@ export function createAccountStorage(userId: string) {
       ROOM_COPIES_KEY,
     );
     await transaction.done;
+  }
+
+  /** The organizer's plan whose changes were already read on this device. */
+  async function getSeenPlan(roomId: string): Promise<Trip | undefined> {
+    const db = await database();
+    const stored = await db.get("settings", `${SEEN_PLAN_KEY}${roomId}`);
+    if (typeof stored !== "object" || stored === null) return undefined;
+    try {
+      return parseTrip(stored);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function setSeenPlan(roomId: string, plan: Trip): Promise<void> {
+    const db = await database();
+    await db.put("settings", { ...plan }, `${SEEN_PLAN_KEY}${roomId}`);
+  }
+
+  async function getExpenseBook(roomId: string): Promise<ExpenseBook> {
+    const db = await database();
+    return parseBook(await db.get("settings", `${EXPENSE_BOOK_KEY}${roomId}`));
+  }
+
+  /** Rooms with expenses entered here that the server has not got yet. */
+  async function getUnsentExpenseRooms(): Promise<string[]> {
+    const db = await database();
+    const keys = await db.getAllKeys(
+      "settings",
+      IDBKeyRange.bound(EXPENSE_BOOK_KEY, `${EXPENSE_BOOK_KEY}\uffff`),
+    );
+    const rooms = keys.map((key) => key.slice(EXPENSE_BOOK_KEY.length));
+    const books = await Promise.all(rooms.map(getExpenseBook));
+    return rooms.filter(
+      (_, index) =>
+        !books[index].gone &&
+        books[index].pending.some(
+          (op) => !op.problem || op.problem === "invalid",
+        ),
+    );
+  }
+
+  /** Read, change and write in one step: other tabs and rounds do the same. */
+  async function updateExpenseBook(
+    roomId: string,
+    change: (book: ExpenseBook) => ExpenseBook,
+  ): Promise<ExpenseBook> {
+    const db = await database();
+    const key = `${EXPENSE_BOOK_KEY}${roomId}`;
+    const transaction = db.transaction("settings", "readwrite");
+    const current = parseBook(await transaction.store.get(key));
+    const next = change(current);
+    if (next !== current) await transaction.store.put({ ...next }, key);
+    await transaction.done;
+    return next;
   }
 
   /** "Who am I" and the "only mine" filter, saved per trip on this device. */
@@ -786,13 +852,19 @@ export function createAccountStorage(userId: string) {
     }
   }
 
-  /** Delete for sync, only if the trip was not edited since sync saw it. */
+  /**
+   * Delete for sync, only if the trip was not edited since sync saw it. The
+   * trip and its files go to this device's trash, like a local deletion.
+   */
   async function removeTripIfUnchanged(
     id: string,
     expected: number,
   ): Promise<void> {
     const db = await database();
-    const transaction = db.transaction(["trips", "documents"], "readwrite");
+    const transaction = db.transaction(
+      ["trips", "documents", "settings"],
+      "readwrite",
+    );
     void transaction.done.catch(() => undefined);
     const current = await transaction.objectStore("trips").get(id);
     if (current && (current.revision ?? 0) !== expected) {
@@ -800,25 +872,19 @@ export function createAccountStorage(userId: string) {
       await transaction.done.catch(() => undefined);
       throw new LocalChangedError();
     }
-    const documents = transaction.objectStore("documents");
-    const keys = await documents.index("by-trip").getAllKeys(id);
-    await Promise.all([
-      transaction.objectStore("trips").delete(id),
-      ...keys.map((key) => documents.delete(key)),
-    ]);
+    await moveTripToTrash(transaction, id);
     await transaction.done;
   }
 
+  /** Move the trip and its files to this device's trash. */
   async function removeTrip(id: string): Promise<void> {
     const db = await database();
-    const transaction = db.transaction(["trips", "documents"], "readwrite");
+    const transaction = db.transaction(
+      ["trips", "documents", "settings"],
+      "readwrite",
+    );
     void transaction.done.catch(() => undefined);
-    const documents = transaction.objectStore("documents");
-    const keys = await documents.index("by-trip").getAllKeys(id);
-    await Promise.all([
-      transaction.objectStore("trips").delete(id),
-      ...keys.map((key) => documents.delete(key)),
-    ]);
+    await moveTripToTrash(transaction, id);
     await transaction.done;
   }
 
@@ -893,6 +959,27 @@ export function createAccountStorage(userId: string) {
       throw error;
     }
     await transaction.objectStore("documents").put(document);
+    await transaction.done;
+  }
+
+  /** Attach a stored document to one more event of its trip. */
+  async function linkDocument(id: string, eventId: string): Promise<void> {
+    const db = await database();
+    const transaction = db.transaction(["trips", "documents"], "readwrite");
+    void transaction.done.catch(() => undefined);
+    const documents = transaction.objectStore("documents");
+    const document = await documents.get(id);
+    if (!document) throw new Error("Документ не найден на этом устройстве.");
+    const linked: StoredDocument = {
+      ...document,
+      eventId: document.eventId ?? eventId,
+      eventIds: [...new Set([...linkedEventIds(document), eventId])],
+    };
+    assertDocumentLinks(
+      await transaction.objectStore("trips").get(document.tripId),
+      linked,
+    );
+    await documents.put(linked);
     await transaction.done;
   }
 
@@ -1296,7 +1383,13 @@ export function createAccountStorage(userId: string) {
     loadRememberedPlaces,
     rememberPlace,
     getRoomCopy,
+    getTripRooms,
     setRoomCopy,
+    getSeenPlan,
+    setSeenPlan,
+    getExpenseBook,
+    getUnsentExpenseRooms,
+    updateExpenseBook,
     getSelfChoice,
     setSelfChoice,
     getBackupInfo,
@@ -1318,7 +1411,9 @@ export function createAccountStorage(userId: string) {
     restoreTripCopy,
     removeTrip,
     removeTripIfUnchanged,
+    ...trash,
     saveDocument,
+    linkDocument,
     listDocuments,
     getDocument,
     removeDocument,

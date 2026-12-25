@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Temporal } from "@js-temporal/polyfill";
 import type { RecognitionResult } from "./recognition";
-import { expenseSchema } from "./expenses";
+import { expenseSchema, moneySchema } from "./expenses";
 
 export const eventKinds = {
   flight: "Перелёт",
@@ -60,23 +60,42 @@ export const eventSchema = z
     location: z.string().trim().max(300),
     details: z.string().trim().max(2000),
     memberIds: z.array(id).max(50),
+    /** What the whole ticket or booking costs, for everyone in it. */
+    price: moneySchema.optional(),
   })
   .strict();
 export type TripEvent = z.infer<typeof eventSchema>;
+const planFields = {
+  id,
+  title: shortText,
+  destination: shortText,
+  startDate: date,
+  endDate: date,
+  timeZone: zone,
+  members: z
+    .array(z.object({ id, name: z.string().trim().min(1).max(60) }).strict())
+    .max(50),
+  events: z.array(eventSchema).max(1000),
+};
 const tripSchema = z
   .object({
-    id,
-    title: shortText,
-    destination: shortText,
-    startDate: date,
-    endDate: date,
-    timeZone: zone,
-    members: z
-      .array(z.object({ id, name: z.string().trim().min(1).max(60) }).strict())
-      .max(50),
-    events: z.array(eventSchema).max(1000),
-    /** Shared costs; kept on this device and in backups, not in rooms. */
+    ...planFields,
+    /** The person's own costs; shared ones live in the room (expense-book). */
     expenses: z.array(expenseSchema).max(2000).optional(),
+    /**
+     * In a friend's copy: the organizer's plan it was last updated to. It is
+     * part of the copy, so it stays true when sync brings the copy to another
+     * device. Never published, exported or kept in a new trip.
+     */
+    followed: z
+      .object({
+        roomId: z.uuid(),
+        /** Version of the room this plan was read from. */
+        revision: z.number().int().positive(),
+        plan: z.object(planFields).strict(),
+      })
+      .strict()
+      .optional(),
     /** Bumped on every stored write; detects saves from an outdated copy. */
     revision: z.number().int().min(0).optional(),
   })
@@ -265,8 +284,9 @@ export function parseImport(raw: string): Trip {
   return result.data.trip;
 }
 export function exportTrip(trip: Trip): string {
+  const { followed: _followed, ...own } = parseTrip(trip);
   return JSON.stringify(
-    { format: "vmeste-trip", version: 1, trip: parseTrip(trip) },
+    { format: "vmeste-trip", version: 1, trip: own },
     null,
     2,
   );
@@ -276,7 +296,7 @@ export function importTrip(raw: string): Trip {
   const memberIds = new Map(
     trip.members.map((member) => [member.id, crypto.randomUUID()]),
   );
-  const { revision: _revision, ...plan } = trip;
+  const { revision: _revision, followed: _followed, ...plan } = trip;
   return {
     ...plan,
     id: crypto.randomUUID(),

@@ -9,4 +9,9 @@ public/pdf.worker-6.4.299.min.mjs
 .env*
 !.env.example
 !.env.server.example
-docs/*.pdf
+# docs/ is public documentation only; personal files kept there stay local.
+docs/*
+!docs/*.md
+!docs/design/
+.claude/
+.codex-attachments/

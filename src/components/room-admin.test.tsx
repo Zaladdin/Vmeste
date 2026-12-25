@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { sampleTrip } from "@/lib/model";
 import type { TripRoom } from "@/lib/room-client";
 import { ClaimRequests } from "./room-claims";
-import { MemberRole, RoomFiles, canRemoveMember, logLine } from "./room-admin";
+import {
+  MemberRole,
+  RoomFiles,
+  canRemoveMember,
+  groupLog,
+  logLine,
+} from "./room-admin";
 
 const owner = "11111111-1111-4111-8111-111111111111";
 const admin = "22222222-2222-4222-8222-222222222222";
@@ -117,6 +123,33 @@ describe("RoomFiles", () => {
   });
   it("hides itself without the roles migration", () => {
     expect(render(owner, room({ files: undefined }))).toBe("");
+  });
+});
+
+describe("groupLog", () => {
+  it("folds a run of published plans and nothing else", () => {
+    const entry = (id: number, action: "plan_published" | "member_joined") => ({
+      id,
+      actor: owner,
+      action,
+      subject: null,
+      person_id: null,
+      details: {},
+      created_at: stamp,
+    });
+    const groups = groupLog([
+      entry(5, "plan_published"),
+      entry(4, "plan_published"),
+      entry(3, "member_joined"),
+      entry(2, "member_joined"),
+      entry(1, "plan_published"),
+    ]);
+    expect(groups.map(({ entry: e, times }) => [e.id, times])).toEqual([
+      [5, 2],
+      [3, 1],
+      [2, 1],
+      [1, 1],
+    ]);
   });
 });
 

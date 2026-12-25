@@ -1,5 +1,5 @@
 /** Time zones people pick for trips, named by a city in Russian. */
-const CITIES: Record<string, string> = {
+export const ZONE_CITIES: Record<string, string> = {
   "Pacific/Honolulu": "Гонолулу",
   "America/Los_Angeles": "Лос-Анджелес",
   "America/Denver": "Денвер",
@@ -20,6 +20,9 @@ const CITIES: Record<string, string> = {
   "Europe/Madrid": "Мадрид",
   "Europe/Amsterdam": "Амстердам",
   "Europe/Vienna": "Вена",
+  "Europe/Zurich": "Цюрих",
+  "Europe/Brussels": "Брюссель",
+  "Europe/Budapest": "Будапешт",
   "Europe/Prague": "Прага",
   "Europe/Warsaw": "Варшава",
   "Europe/Belgrade": "Белград",
@@ -43,6 +46,7 @@ const CITIES: Record<string, string> = {
   "Asia/Kamchatka": "Петропавловск-Камчатский",
   "Europe/Minsk": "Минск",
   "Asia/Riyadh": "Эр-Рияд",
+  "Asia/Qatar": "Доха",
   "Asia/Tehran": "Тегеран",
   "Asia/Dubai": "Дубай",
   "Asia/Baku": "Баку",
@@ -65,7 +69,9 @@ export type ZoneOption = { value: string; label: string; minutes: number };
 
 /** A city for the zone: "Рим" for Europe/Rome, else the zone's last part. */
 export function zoneCity(zone: string): string {
-  return CITIES[zone] ?? zone.split("/").pop()?.replaceAll("_", " ") ?? zone;
+  return (
+    ZONE_CITIES[zone] ?? zone.split("/").pop()?.replaceAll("_", " ") ?? zone
+  );
 }
 
 function offsetMinutes(zone: string, at: Date): number | undefined {
@@ -108,7 +114,10 @@ export function zoneOptions(
   inUse: string[] = [],
   at = new Date(),
 ): ZoneOption[] {
-  const zones = new Set([...Object.keys(CITIES), ...inUse.filter(Boolean)]);
+  const zones = new Set([
+    ...Object.keys(ZONE_CITIES),
+    ...inUse.filter(Boolean),
+  ]);
   const options: ZoneOption[] = [];
   for (const value of zones) {
     const minutes = offsetMinutes(value, at);

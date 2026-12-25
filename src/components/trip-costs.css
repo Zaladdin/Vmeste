@@ -1,0 +1,105 @@
+.trip-costs {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 34px;
+}
+.trip-costs > * {
+  min-width: 0;
+}
+.trip-costs > .travel-section-heading {
+  margin-bottom: 0;
+}
+.trip-costs-total {
+  font-size: 22px;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.cost-group {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.cost-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  font-size: var(--text-lg);
+}
+.cost-group h3 > svg {
+  flex: none;
+}
+.cost-group h3 > strong,
+.cost-group li button > :last-child {
+  margin-left: auto;
+  text-align: right;
+}
+.cost-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cost-group li button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 16px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-md);
+  text-align: left;
+}
+.cost-group li button:hover {
+  background: var(--surface-2);
+}
+.cost-group li button:focus-visible {
+  outline-offset: -3px;
+}
+.cost-group li button > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cost-group li button > :last-child {
+  flex: none;
+  max-width: 50%;
+}
+.cost-group small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.cost-missing {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.section-costs {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-bottom: 12px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-md);
+  text-align: left;
+}
+.section-costs:hover {
+  background: var(--surface-2);
+}
+.section-costs small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.card-price {
+  margin-top: 12px;
+  font-size: var(--text-md);
+}

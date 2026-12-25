@@ -14,6 +14,8 @@ import {
   returnUrl,
   signInWithGoogle,
 } from "@/lib/auth-actions";
+import { endSharing } from "@/lib/location-sharing";
+import { ACCOUNT_INVITE } from "@/lib/pending-invite";
 import { CopyValue } from "./copy-value";
 
 export function useCloudAccount() {
@@ -22,6 +24,8 @@ export function useCloudAccount() {
   const [error, setError] = useState("");
   /** Opened from a password reset email: a new password must be set first. */
   const [recovery, setRecovery] = useState(false);
+  /** Grows when the saved session is dropped, even if none was live. */
+  const [signOuts, setSignOuts] = useState(0);
   useEffect(() => {
     // Read before the SDK consumes and clears the link.
     if (isRecoveryLink(location.hash)) setRecovery(true);
@@ -35,7 +39,10 @@ export function useCloudAccount() {
       version++;
       if (active) {
         if (event === "PASSWORD_RECOVERY") setRecovery(true);
-        if (event === "SIGNED_OUT") setRecovery(false);
+        if (event === "SIGNED_OUT") {
+          setRecovery(false);
+          setSignOuts((count) => count + 1);
+        }
         setSession(current);
         setLoading(false);
         setError("");
@@ -68,8 +75,24 @@ export function useCloudAccount() {
     error,
     configured: CLOUD_CONFIGURED,
     recovery,
+    signOuts,
     finishRecovery: () => setRecovery(false),
   };
+}
+
+/** A slow network must not keep the person signed in. */
+const STOP_PLACE_MS = 4000;
+/** False when the server has not confirmed that nobody sees the person. */
+function stopShowingPlace(userId: string): Promise<boolean> {
+  return Promise.race([
+    endSharing(userId).then(
+      () => true,
+      () => false,
+    ),
+    new Promise<boolean>((resolve) =>
+      setTimeout(() => resolve(false), STOP_PLACE_MS),
+    ),
+  ]);
 }
 
 /** Google sign-in is shown only once the Supabase project switched it on. */
@@ -93,13 +116,18 @@ export function CloudAccount({
   disabled,
   purpose = "recognition",
   compact = false,
+  invite,
+  startWith = "signin",
 }: {
   account: ReturnType<typeof useCloudAccount>;
   disabled: boolean;
   purpose?: "app" | "recognition";
   compact?: boolean;
+  /** Invite code to answer after registration, even in another browser. */
+  invite?: string;
+  startWith?: "signin" | "signup";
 }) {
-  const [mode, setMode] = useState<"signin" | "signup" | "reset">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "reset">(startWith);
   const google = useGoogleSignIn(
     account.configured && !compact && !account.session,
   );
@@ -109,6 +137,7 @@ export function CloudAccount({
   const passwordInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [letterSent, setLetterSent] = useState(false);
   const [error, setError] = useState("");
   const help = useId();
   async function submit(event: React.FormEvent) {
@@ -135,14 +164,19 @@ export function CloudAccount({
               password,
               options: {
                 emailRedirectTo: returnUrl(),
+                ...(invite ? { data: { [ACCOUNT_INVITE]: invite } } : {}),
               },
             });
       if (response.error) throw new Error(authErrorText(response.error.code));
       if (passwordInput.current) passwordInput.current.value = "";
-      if (mode === "signup" && !response.data.session)
+      if (mode === "signup" && !response.data.session) {
+        setLetterSent(true);
         setNotice(
-          "Проверьте почту: подтвердите адрес по ссылке из письма, затем войдите здесь.",
+          invite
+            ? "Проверьте почту и подтвердите адрес по ссылке из письма. После входа мы сразу покажем приглашение."
+            : "Проверьте почту: подтвердите адрес по ссылке из письма, затем войдите здесь.",
         );
+      }
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -169,15 +203,28 @@ export function CloudAccount({
   }
   function switchMode(next: typeof mode) {
     setMode(next);
+    setLetterSent(false);
     setError("");
     setNotice("");
   }
+  /** Told once that the place stays visible: the next tap signs out anyway. */
+  const [placeWarned, setPlaceWarned] = useState(false);
   async function signOut() {
     const sdk = getCloudClient();
     if (!sdk || busy) return;
     setBusy(true);
     setError("");
     try {
+      if (
+        account.session &&
+        !(await stopShowingPlace(account.session.user.id)) &&
+        !placeWarned
+      ) {
+        setPlaceWarned(true);
+        throw new Error(
+          "Нет связи: друзья пока видят ваше последнее место, до конца выбранного срока. Дождитесь интернета или нажмите «Выйти» ещё раз.",
+        );
+      }
       const { error: failure } = await sdk.auth.signOut({ scope: "local" });
       if (failure) throw new Error("Не удалось выйти. Попробуйте ещё раз.");
       setNotice("");
@@ -348,6 +395,18 @@ export function CloudAccount({
         </>
       )}
       {notice ? <p role="status">{notice}</p> : null}
+      {letterSent ? (
+        <p className="muted">
+          Письма нет? Возможно, аккаунт с этим адресом уже есть.{" "}
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => switchMode("signin")}
+          >
+            Войти
+          </button>
+        </p>
+      ) : null}
       {error || account.error ? (
         <p className="form-error" role="alert">
           {error || account.error}

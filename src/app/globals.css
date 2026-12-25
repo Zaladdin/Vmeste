@@ -648,22 +648,6 @@ p {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.add-day-button {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  border: 1px dashed var(--muted-soft);
-  border-radius: 7px;
-  min-height: 46px;
-  color: var(--ink);
-  font-size: var(--text-sm);
-  margin-bottom: 20px;
-}
-.add-day-button:hover {
-  background: var(--bg);
-}
 .ongoing-stay {
   display: flex;
   align-items: center;
@@ -1233,6 +1217,17 @@ p {
   margin-top: 18px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
+}
+.zone-fix {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
 }
 .form-more {
   display: grid;

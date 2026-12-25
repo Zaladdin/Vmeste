@@ -7,6 +7,8 @@ type Props = {
   /** Zones that must stay in the list, such as the trip's own. */
   inUse: string[];
   required?: boolean;
+  /** Offsets are shown for this day (YYYY-MM-DD): summer time differs. */
+  day?: string;
 } & (
   | { defaultValue: string; value?: never; onChange?: never }
   | { value: string; onChange: (zone: string) => void; defaultValue?: never }
@@ -17,12 +19,16 @@ export function ZoneSelect({
   name,
   inUse,
   required = true,
+  day,
   defaultValue,
   value,
   onChange,
 }: Props) {
   const [options] = useState(() =>
-    zoneOptions([defaultValue ?? value ?? "", ...inUse]),
+    zoneOptions(
+      [defaultValue ?? value ?? "", ...inUse],
+      day ? new Date(`${day}T12:00:00Z`) : undefined,
+    ),
   );
   const known = options.some(
     (option) => option.value === (value ?? defaultValue),

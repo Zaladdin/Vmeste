@@ -1,0 +1,114 @@
+.add-button {
+  position: fixed;
+  z-index: 31;
+  right: 16px;
+  bottom: calc(var(--atlas-nav-height) + 14px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 20px 0 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: var(--text-lg);
+  font-weight: 650;
+  box-shadow: 0 6px 24px #1917143d;
+}
+.add-button:hover {
+  background: var(--ink-hover);
+}
+/* The last row of a section can be scrolled out from under the button. */
+.atlas-shell:has(> .add-button) .atlas-sheet {
+  padding-bottom: 92px;
+}
+.atlas-shell:has(> .add-button) .toast {
+  bottom: calc(var(--atlas-nav-height) + 78px);
+}
+@media (min-width: 900px) {
+  .add-button {
+    right: 28px;
+    bottom: 116px;
+  }
+  .atlas-list-mode > .add-button {
+    left: calc(50% + 237px);
+    right: auto;
+    bottom: 37px;
+  }
+  .atlas-shell.atlas-list-mode:has(> .add-button) .atlas-sheet {
+    padding-bottom: 30px;
+  }
+  .atlas-shell.atlas-map-mode:has(> .add-button) .atlas-sheet {
+    padding-bottom: 24px;
+  }
+  /* The map's authors must stay visible. */
+  .atlas-shell:has(> .add-button) .atlas-map-surface .atlas-map-credit {
+    bottom: 180px;
+  }
+}
+.add-menu {
+  display: grid;
+  gap: 10px;
+}
+.add-menu h3 {
+  margin: 10px 2px 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.add-menu button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  text-align: left;
+}
+.add-menu button:hover {
+  background: var(--surface-2);
+}
+.add-menu button > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.add-menu strong {
+  font-size: var(--text-lg);
+  font-weight: 650;
+  line-height: 1.3;
+}
+.add-menu small {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+.add-menu .add-menu-file {
+  min-height: 76px;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.add-menu .add-menu-file:hover {
+  background: var(--ink-hover);
+}
+.add-menu .add-menu-file small {
+  color: inherit;
+  opacity: 0.8;
+}
+.add-menu-events {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 420px) {
+  .add-menu-events button {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+}

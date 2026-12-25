@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { sampleTrip, type Trip } from "./model";
+import { followPlan, mergePlan } from "./plan-merge";
 import {
   EMPTY_SYNC_STATE,
   LocalChangedError,
   parseSyncState,
   syncTrips,
   type SyncLocal,
+  type SyncState,
 } from "./sync";
 import {
   SyncConflictError,
@@ -101,6 +103,31 @@ describe("trip sync between two devices", () => {
     await syncTrips(phone, server, phoneState);
     expect([...phone.trips.keys()].sort()).toEqual(["baku", "rome"]);
     expect(server.rows.get("rome")?.data).not.toHaveProperty("revision");
+  });
+
+  it("does not double the same new trip saved on two devices", async () => {
+    const server = cloud();
+    await syncTrips(device([trip("rome")]), server, EMPTY_SYNC_STATE);
+    const phone = device([trip("rome")]);
+    const result = await syncTrips(phone, server, EMPTY_SYNC_STATE);
+    expect(result.conflicts).toEqual([]);
+    expect([...phone.trips.keys()]).toEqual(["rome"]);
+  });
+
+  it("uploads a trip whose id was deleted before this device's last pull", async () => {
+    const server = cloud();
+    const phone = device([trip("rome")]);
+    const { state } = await syncTrips(phone, server, EMPTY_SYNC_STATE);
+    phone.trips.delete("rome");
+    await syncTrips(phone, server, state);
+    const laptop = device([trip("rome", "Снова Рим")]);
+    const late = { trips: {}, lastPulledAt: "2028-01-01T00:00:00.000Z" };
+    const first = await syncTrips(laptop, server, late);
+    await syncTrips(laptop, server, first.state);
+    expect(server.rows.get("rome")).toMatchObject({ deleted: false });
+    expect([...laptop.trips.values()].map((t) => t.title)).toEqual([
+      "Снова Рим",
+    ]);
   });
 
   it("brings an edit from one device to the other without a conflict", async () => {
@@ -276,5 +303,187 @@ describe("trip sync between two devices", () => {
       trips: { a: { cloudRevision: 2, localRevision: 5 } },
     });
     expect(parseSyncState(null)).toEqual(EMPTY_SYNC_STATE);
+  });
+});
+
+describe("a friend's copy of a shared plan", () => {
+  const room = (revision: number, trip: Trip) => ({
+    id: "44444444-4444-4444-8444-444444444444",
+    revision,
+    trip,
+  });
+  const edit = (id: string, patch: object) => (trip: Trip) => ({
+    ...trip,
+    events: trip.events.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+  });
+  const remove = (id: string) => (trip: Trip) => ({
+    ...trip,
+    events: trip.events.filter((e) => e.id !== id),
+  });
+  const news = edit("walk", { details: "Встреча у моста" });
+  /** The organizer's change comes to a device by itself. */
+  const update =
+    (revision = 2) =>
+    (trip: Trip) =>
+      followPlan(news(trip), room(revision, news(sampleTrip)));
+  const dinner = { ...sampleTrip.events[2], id: "own", title: "Мой ужин" };
+
+  /** Two devices with the same synced copy, which has an own event. */
+  async function pair() {
+    const server = cloud();
+    const copy = {
+      ...sampleTrip,
+      events: [...sampleTrip.events, dinner],
+    };
+    const make = (trips: Trip[] = []) => {
+      const local = device(trips);
+      let state: SyncState = EMPTY_SYNC_STATE;
+      const trip = () => local.trips.get(sampleTrip.id)!;
+      return {
+        trips: local.trips,
+        trip,
+        event: (id: string) => trip().events.find((e) => e.id === id),
+        change: (...steps: ((trip: Trip) => Trip)[]) =>
+          local.applyRemote(
+            steps.reduce((value, step) => step(value), trip()),
+            trip().revision!,
+          ),
+        async sync() {
+          const result = await syncTrips(local, server, state);
+          // As after a reload: the state is read back from storage.
+          state = parseSyncState(structuredClone(result.state));
+          return result;
+        },
+      };
+    };
+    const phone = make([followPlan(copy, room(1, sampleTrip))]);
+    const laptop = make();
+    await phone.sync();
+    await laptop.sync();
+    return { phone, laptop, server };
+  }
+  async function settle(
+    ...devices: Awaited<ReturnType<typeof pair>>["phone"][]
+  ) {
+    const conflicts: string[] = [];
+    for (const item of [...devices, ...devices])
+      conflicts.push(...(await item.sync()).conflicts);
+    return conflicts;
+  }
+
+  it("joins an update on one device with an edit on the other", async () => {
+    const { phone, laptop } = await pair();
+    await phone.change(update());
+    await laptop.change(edit("own", { time: "20:15" }));
+    expect(await settle(phone, laptop)).toEqual([]);
+    for (const item of [phone, laptop]) {
+      expect(item.trips.size).toBe(1);
+      expect(item.event("own")?.time).toBe("20:15");
+      expect(item.event("walk")?.details).toBe("Встреча у моста");
+      expect(item.trip().followed?.revision).toBe(2);
+    }
+  });
+  it("keeps a note and a removal made on the updated device", async () => {
+    const { phone, laptop } = await pair();
+    await phone.change(
+      update(),
+      edit("own", { details: "Столик у окна" }),
+      remove("hotel"),
+    );
+    await laptop.change(edit("flight-out", { details: "Место 12А" }));
+    expect(await settle(phone, laptop)).toEqual([]);
+    for (const item of [phone, laptop]) {
+      expect(item.event("own")?.details).toBe("Столик у окна");
+      expect(item.event("flight-out")?.details).toBe("Место 12А");
+      expect(item.event("hotel")).toBeUndefined();
+    }
+  });
+  it("sees no conflict when both devices updated by themselves", async () => {
+    const { phone, laptop } = await pair();
+    await phone.change(update(2), edit("own", { time: "20:15" }));
+    await laptop.change(update(3));
+    expect(await settle(phone, laptop)).toEqual([]);
+    expect(phone.trips.size).toBe(1);
+    expect(laptop.event("own")?.time).toBe("20:15");
+  });
+  it("does not take an older plan of the organizer for an own edit", async () => {
+    const { phone, laptop } = await pair();
+    const at = (revision: number, plan: Trip, before: Trip) => (trip: Trip) =>
+      followPlan(mergePlan(before, trip, plan), room(revision, plan));
+    const later = edit("walk", { time: "20:00" })(sampleTrip);
+    const back = { ...sampleTrip, destination: "Стамбул, Турция" };
+    await phone.change(at(2, later, sampleTrip));
+    await laptop.change(at(3, back, sampleTrip));
+    await laptop.sync();
+    expect(await settle(phone, laptop)).toEqual([]);
+    expect(phone.event("walk")?.time).toBe("18:00");
+    expect(laptop.trip().destination).toBe("Стамбул, Турция");
+  });
+  it("does not bring back an organizer's event removed on one device", async () => {
+    const { phone, laptop } = await pair();
+    const extra = { ...sampleTrip.events[2], id: "new", title: "Экскурсия" };
+    const plan = { ...sampleTrip, events: [...sampleTrip.events, extra] };
+    const take = (trip: Trip) =>
+      followPlan(mergePlan(sampleTrip, trip, plan), room(2, plan));
+    await phone.change(take, remove("new"));
+    await laptop.change(take);
+    await laptop.sync();
+    expect(await settle(phone, laptop)).toEqual([]);
+    expect(laptop.event("new")).toBeUndefined();
+  });
+  it("keeps both versions when one device removed what the other changed", async () => {
+    const { phone, laptop } = await pair();
+    await phone.change(remove("own"));
+    await laptop.change(edit("own", { memberIds: ["anna"] }));
+    expect(await settle(phone, laptop)).toEqual([sampleTrip.title]);
+  });
+  it("joins expenses added on both devices", async () => {
+    const { phone, laptop } = await pair();
+    const cost =
+      (id: string) =>
+      (trip: Trip): Trip => ({
+        ...trip,
+        expenses: [
+          ...(trip.expenses ?? []),
+          {
+            id,
+            title: id,
+            amount: 100,
+            currency: "EUR",
+            paidBy: "anna",
+            splitAmong: ["anna"],
+            date: "2027-05-10",
+          },
+        ],
+      });
+    await phone.change(update(), cost("a"));
+    await laptop.change(cost("b"));
+    expect(await settle(phone, laptop)).toEqual([]);
+    expect(
+      phone
+        .trip()
+        .expenses?.map((e) => e.id)
+        .sort(),
+    ).toEqual(["a", "b"]);
+  });
+  it("still keeps both versions of a real contradiction", async () => {
+    const { phone, laptop } = await pair();
+    await phone.change(edit("own", { time: "20:15" }));
+    await laptop.change(edit("own", { time: "21:45" }));
+    expect(await settle(phone, laptop)).toEqual([sampleTrip.title]);
+    const times = [...phone.trips.values()].map(
+      (trip) => trip.events.find((e) => e.id === "own")?.time,
+    );
+    expect(times.sort()).toEqual(["20:15", "21:45"]);
+  });
+  it("sends the followed plan without repeating the events", async () => {
+    const { phone, laptop, server } = await pair();
+    const { data } = [...server.rows.values()][0];
+    const { followed } = data as { followed: { plan: { events: unknown[] } } };
+    expect(followed.plan.events).toEqual(sampleTrip.events.map((e) => e.id));
+    expect(laptop.trip().followed).toEqual(phone.trip().followed);
+    const { revision } = [...server.rows.values()][0];
+    await settle(phone, laptop);
+    expect([...server.rows.values()][0].revision).toBe(revision);
   });
 });

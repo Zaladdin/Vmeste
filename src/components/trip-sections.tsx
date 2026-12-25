@@ -30,31 +30,28 @@ import { MemberEventsDialog } from "./member-events-dialog";
 import { PeopleDuplicates } from "./people-duplicates";
 import { zoneCity } from "@/lib/time-zones";
 import { countOf } from "@/lib/plural";
+import { eventNotes } from "@/lib/event-facts";
+import { CardPrice, SectionCosts } from "./trip-costs";
+import { initials } from "./atlas-chrome";
+import { OpenEventDocuments } from "./event-documents";
+import { FileButton } from "./file-button";
 
 type SectionProps = {
   trip: Trip;
   documents: StoredDocument[];
-  onEdit: (event: TripEvent) => void;
+  onEvent: (event: TripEvent) => void;
+  /** Fill in a new booking by hand. */
   onAdd: () => void;
-  onDocuments: (eventId?: string) => void;
+  /** Add bookings from files. */
+  onUpload: (files: File[]) => void;
+  /** Keep files with an event of the plan. */
+  onAttach: (eventId: string, files: File[]) => void;
+  onOpenDocument: (documentId: string) => void;
+  /** The trip holds only this person's events. */
+  onlyMine?: boolean;
+  /** Open the costs of the trip. */
+  onCosts: () => void;
 };
-
-function initials(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/u)
-    .slice(0, 2)
-    .map((part) => Array.from(part)[0])
-    .join("")
-    .toLocaleUpperCase("ru");
-}
-
-function notes(event: TripEvent): string {
-  return event.details
-    .split(/\r?\n/u)
-    .filter((line) => !/^\s*Участники\s*:/iu.test(line))
-    .join("\n");
-}
 
 /** The zone's city, unless the ticket already names that city. */
 function ZoneNote({ zone, city }: { zone?: string; city?: string }) {
@@ -119,7 +116,7 @@ function SectionHeading({
   onAdd,
 }: {
   title: string;
-  action: string;
+  action?: string;
   onAdd?: () => void;
 }) {
   return (
@@ -160,7 +157,7 @@ function PeopleStrip({
           </span>
         ))
       ) : (
-        <span className="booking-people-empty">Не указаны</span>
+        <span className="booking-people-empty">Для всех</span>
       )}
     </div>
   );
@@ -169,22 +166,35 @@ function PeopleStrip({
 function DocumentStub({
   event,
   documents,
-  onDocuments,
-}: Pick<SectionProps, "documents" | "onDocuments"> & { event: TripEvent }) {
-  const count = documents.filter((doc) =>
+  onAttach,
+  onOpenDocument,
+}: Pick<SectionProps, "documents" | "onAttach" | "onOpenDocument"> & {
+  event: TripEvent;
+}) {
+  const linked = documents.filter((doc) =>
     linkedEventIds(doc).includes(event.id),
-  ).length;
+  );
   return (
     <div className="booking-document">
       <FileText size={32} strokeWidth={1.6} aria-hidden="true" />
-      <span>{count ? "Документы" : "Документ"}</span>
-      <button
-        className="button secondary"
-        onClick={() => onDocuments(event.id)}
-        aria-label={`${count ? "Открыть документы" : "Прикрепить документ"}: ${event.title}`}
-      >
-        {count ? "Открыть" : "Прикрепить"}
-      </button>
+      <span>{linked.length > 1 ? "Документы" : "Документ"}</span>
+      {linked.length ? (
+        <OpenEventDocuments
+          documents={linked}
+          label="Открыть"
+          eventTitle={event.title}
+          className="button secondary"
+          onOpenDocument={onOpenDocument}
+        />
+      ) : (
+        <FileButton
+          className="button secondary"
+          label={`Прикрепить документ: ${event.title}`}
+          onFiles={(files) => onAttach(event.id, files)}
+        >
+          Прикрепить
+        </FileButton>
+      )}
     </div>
   );
 }
@@ -192,11 +202,11 @@ function DocumentStub({
 function EmptyBookings({
   kind,
   onAdd,
-  onDocuments,
+  onUpload,
 }: {
   kind: "tickets" | "stays";
   onAdd: () => void;
-  onDocuments: () => void;
+  onUpload: (files: File[]) => void;
 }) {
   const Icon = kind === "tickets" ? Plane : BedDouble;
   return (
@@ -217,10 +227,10 @@ function EmptyBookings({
           : "Добавьте жильё вручную либо загрузите бронь."}
       </p>
       <div className="travel-empty-actions">
-        <button className="button primary" onClick={onDocuments}>
-          <FileText size={18} />
-          Загрузить документ
-        </button>
+        <FileButton className="button primary" onFiles={onUpload}>
+          <FileText size={18} aria-hidden="true" />
+          Загрузить {kind === "tickets" ? "билет" : "бронь"}
+        </FileButton>
         <button className="button secondary" onClick={onAdd}>
           <Plus size={18} />
           Добавить вручную
@@ -233,9 +243,13 @@ function EmptyBookings({
 export function Tickets({
   trip,
   documents,
-  onEdit,
+  onEvent,
   onAdd,
-  onDocuments,
+  onUpload,
+  onAttach,
+  onOpenDocument,
+  onCosts,
+  onlyMine,
 }: SectionProps) {
   const events = ordered(
     trip.events.filter(
@@ -244,10 +258,12 @@ export function Tickets({
   );
   return (
     <section className="travel-section" aria-label="Билеты поездки">
-      <SectionHeading
-        title="Билеты"
-        action="Добавить билет"
-        onAdd={events.length ? onAdd : undefined}
+      <SectionHeading title="Билеты" />
+      <SectionCosts
+        trip={trip}
+        group="tickets"
+        onlyMine={onlyMine}
+        onOpen={onCosts}
       />
       {events.length ? (
         <div className="booking-list">
@@ -266,7 +282,7 @@ export function Tickets({
                     <div>
                       <button
                         className="booking-title"
-                        onClick={() => onEdit(event)}
+                        onClick={() => onEvent(event)}
                       >
                         {event.title}
                       </button>
@@ -330,12 +346,14 @@ export function Tickets({
                       )}
                     </div>
                   </div>
-                  <BookingNotes text={notes(event)} />
+                  <CardPrice price={event.price} />
+                  <BookingNotes text={eventNotes(event)} />
                 </div>
                 <DocumentStub
                   event={event}
                   documents={documents}
-                  onDocuments={onDocuments}
+                  onAttach={onAttach}
+                  onOpenDocument={onOpenDocument}
                 />
                 <PeopleStrip trip={trip} event={event} label="Пассажиры" />
               </article>
@@ -343,11 +361,7 @@ export function Tickets({
           })}
         </div>
       ) : (
-        <EmptyBookings
-          kind="tickets"
-          onAdd={onAdd}
-          onDocuments={() => onDocuments()}
-        />
+        <EmptyBookings kind="tickets" onAdd={onAdd} onUpload={onUpload} />
       )}
     </section>
   );
@@ -356,17 +370,23 @@ export function Tickets({
 export function Accommodation({
   trip,
   documents,
-  onEdit,
+  onEvent,
   onAdd,
-  onDocuments,
+  onUpload,
+  onAttach,
+  onOpenDocument,
+  onCosts,
+  onlyMine,
 }: SectionProps) {
   const events = ordered(trip.events.filter((event) => event.kind === "stay"));
   return (
     <section className="travel-section" aria-label="Жильё в поездке">
-      <SectionHeading
-        title="Жильё"
-        action="Добавить жильё"
-        onAdd={events.length ? onAdd : undefined}
+      <SectionHeading title="Жильё" />
+      <SectionCosts
+        trip={trip}
+        group="stays"
+        onlyMine={onlyMine}
+        onOpen={onCosts}
       />
       {events.length ? (
         <div className="booking-list">
@@ -380,7 +400,7 @@ export function Accommodation({
                   <div>
                     <button
                       className="booking-title"
-                      onClick={() => onEdit(event)}
+                      onClick={() => onEvent(event)}
                     >
                       {event.title}
                     </button>
@@ -436,23 +456,21 @@ export function Accommodation({
                     <ArrowUpRight size={16} />
                   </a>
                 ) : null}
-                <BookingNotes text={notes(event)} />
+                <CardPrice price={event.price} />
+                <BookingNotes text={eventNotes(event)} />
               </div>
               <DocumentStub
                 event={event}
                 documents={documents}
-                onDocuments={onDocuments}
+                onAttach={onAttach}
+                onOpenDocument={onOpenDocument}
               />
               <PeopleStrip trip={trip} event={event} label="Гости" />
             </article>
           ))}
         </div>
       ) : (
-        <EmptyBookings
-          kind="stays"
-          onAdd={onAdd}
-          onDocuments={() => onDocuments()}
-        />
+        <EmptyBookings kind="stays" onAdd={onAdd} onUpload={onUpload} />
       )}
     </section>
   );
@@ -462,6 +480,7 @@ export function People({
   trip,
   documents,
   onEditMembers,
+  onInvite,
   onOpenRooms,
   onEvent,
   onDocuments,
@@ -473,10 +492,14 @@ export function People({
   /** Saves the trip, e.g. after marking a person in events. */
   onSaveTrip: (trip: Trip) => Promise<void>;
   onEditMembers: () => void;
+  onInvite: () => void;
   onOpenRooms: () => void;
   onEvent: (event: TripEvent) => void;
   onDocuments: (eventId?: string) => void;
-  onPeopleApplied: (trip: Trip) => Promise<void>;
+  onPeopleApplied: (
+    trip: Trip,
+    merged?: { keepId: string; mergeIds: string[] },
+  ) => Promise<void>;
 }) {
   const [assigning, setAssigning] = useState<string>();
   return (
@@ -489,10 +512,13 @@ export function People({
       <PeopleDuplicates trip={trip} onApplied={onPeopleApplied} />
       <div className="people-room-link">
         <p className="muted">
-          Свяжите участников с аккаунтами в общей комнате.
+          Отправьте друзьям ссылку — они увидят план в своём телефоне.
         </p>
-        <button className="button secondary" onClick={onOpenRooms}>
-          <Users size={18} aria-hidden="true" /> Пригласить и связать
+        <button className="button secondary" onClick={onInvite}>
+          <Users size={18} aria-hidden="true" /> Пригласить друзей
+        </button>
+        <button className="text-button" onClick={onOpenRooms}>
+          Связать с аккаунтами
         </button>
       </div>
       {trip.members.length ? (

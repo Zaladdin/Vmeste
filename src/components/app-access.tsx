@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { WifiOff } from "lucide-react";
 import {
   accessBeforeCheck,
@@ -134,6 +135,9 @@ export function AppAccess({ children }: { children: ReactNode }) {
             ) : null}
           </>
         )}
+        <p className="app-access-privacy">
+          <Link href="/privacy/">Конфиденциальность</Link>
+        </p>
       </div>
     </main>
   );

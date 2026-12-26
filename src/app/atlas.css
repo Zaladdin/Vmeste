@@ -80,6 +80,31 @@ select:focus-visible {
 .app-access-card > p {
   color: var(--ink-soft);
 }
+.app-access-card > .app-access-privacy {
+  margin: 20px 0 0;
+  font-size: var(--text-sm);
+}
+.app-access-privacy a,
+.privacy a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.privacy {
+  color: var(--ink-soft);
+  line-height: 1.6;
+}
+.privacy h2 {
+  margin: 28px 0 8px;
+  color: var(--ink);
+  font-size: var(--text-lg);
+}
+.privacy ul {
+  margin: 0 0 14px;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+}
 .app-access-offline {
   position: fixed;
   z-index: 29;

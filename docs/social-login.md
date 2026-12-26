@@ -17,8 +17,13 @@
    - Authorized JavaScript origins: `https://zaladdin.github.io`.
    - Authorized redirect URIs: адрес возврата (см. выше).
 3. Скопируйте **Client ID** и **Client Secret**.
-4. **Audience** → **Publish app**. В режиме Testing войдут только люди из списка тестировщиков.
-5. Supabase → Authentication → Sign In / Providers → **Google**: включите, вставьте Client ID и Client Secret, сохраните.
+4. **Branding** → заполните и сохраните, иначе кнопка публикации не нажимается:
+   - Application home page: `https://zaladdin.github.io/Vmeste/`
+   - Application privacy policy link: `https://zaladdin.github.io/Vmeste/privacy/`
+   - Authorized domains: `zaladdin.github.io` и `YOUR_PROJECT.supabase.co`
+   - Developer contact information: ваша почта. Логотип не загружайте: с ним Google потребует отдельную проверку.
+5. **Audience** → **Publish app**. В режиме Testing войдут только люди из списка тестировщиков.
+6. Supabase → Authentication → Sign In / Providers → **Google**: включите, вставьте Client ID и Client Secret, сохраните.
 
 ## Яндекс
 

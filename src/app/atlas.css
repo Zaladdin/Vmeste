@@ -1144,17 +1144,17 @@ body:has(.app-access-offline) .atlas-map {
 }
 
 /* Sign-in: Google, divider, forgot password */
-.auth-google {
+.auth-services {
   display: grid;
   gap: 14px;
   margin-bottom: 16px;
 }
-.auth-google .button {
+.auth-services .button {
   min-height: 46px;
   justify-content: center;
   gap: 10px;
 }
-.auth-google-mark {
+.auth-service-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1165,6 +1165,16 @@ body:has(.app-access-offline) .atlas-map {
   color: var(--ink);
   border: 1px solid var(--line-strong);
   font-weight: 800;
+  font-size: var(--text-xs);
+}
+.auth-service-mark.yandex {
+  background: #fc3f1d;
+  border-color: #fc3f1d;
+  color: #fff;
+}
+.auth-services-hint {
+  margin: 0;
+  color: var(--muted);
   font-size: var(--text-xs);
 }
 .auth-divider {

@@ -4,8 +4,9 @@ import {
   googleEnabled,
   isRecoveryLink,
   requestPasswordReset,
+  returnErrorText,
   setNewPassword,
-  signInWithGoogle,
+  signInWithService,
 } from "./auth-actions";
 
 const auth = {
@@ -72,12 +73,15 @@ describe("new password", () => {
   });
 });
 
-describe("Google sign-in", () => {
-  it("returns to this page after Google", async () => {
+describe("sign-in through a service", () => {
+  it.each([
+    ["google", "google"],
+    ["yandex", "custom:yandex"],
+  ] as const)("returns to this page after %s", async (service, provider) => {
     auth.signInWithOAuth.mockResolvedValue({ error: null });
-    await signInWithGoogle(auth as never);
+    await signInWithService(auth as never, service);
     expect(auth.signInWithOAuth).toHaveBeenCalledWith({
-      provider: "google",
+      provider,
       options: { redirectTo: "https://zaladdin.github.io/Vmeste/" },
     });
   });
@@ -98,5 +102,31 @@ describe("helpers", () => {
   });
   it("falls back to a generic message for unknown codes", () => {
     expect(authErrorText("something_new")).toMatch(/Не удалось/);
+  });
+});
+
+describe("coming back without a session", () => {
+  const back = (hash: string, search = "") => returnErrorText({ hash, search });
+  it("says nothing on an ordinary opening", () => {
+    expect(back("")).toBe("");
+    expect(back("#invite=abc", "?x=1")).toBe("");
+    expect(back("#access_token=a&type=signup")).toBe("");
+  });
+  it("explains a cancelled sign-in, wherever the reason is", () => {
+    expect(back("#error=access_denied")).toMatch(/отменён/);
+    expect(back("", "?error=access_denied")).toMatch(/отменён/);
+  });
+  it("explains a missing address and an old letter", () => {
+    expect(
+      back(
+        "#error=server_error&error_description=Error+getting+user+email+from+external+provider",
+      ),
+    ).toMatch(/Яндекс Почты/);
+    expect(back("#error=access_denied&error_code=otp_expired")).toMatch(
+      /устарела/,
+    );
+  });
+  it("never shows the text from the address itself", () => {
+    expect(back("#error=x&error_description=Call+me")).not.toMatch(/Call/);
   });
 });

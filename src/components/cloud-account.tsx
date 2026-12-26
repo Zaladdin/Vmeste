@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
   CLOUD_CONFIGURED,
+  customProviderEnabled,
   fetchAuthSettings,
   getCloudClient,
 } from "@/lib/cloud-client";
@@ -11,8 +12,11 @@ import {
   googleEnabled,
   isRecoveryLink,
   requestPasswordReset,
+  returnErrorText,
   returnUrl,
-  signInWithGoogle,
+  signInWithService,
+  SOCIAL_SERVICES,
+  type SocialService,
 } from "@/lib/auth-actions";
 import { endSharing } from "@/lib/location-sharing";
 import { ACCOUNT_INVITE } from "@/lib/pending-invite";
@@ -22,6 +26,8 @@ export function useCloudAccount() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(CLOUD_CONFIGURED);
   const [error, setError] = useState("");
+  /** Google, Yandex or a letter's link sent the person back without a session. */
+  const [returnError, setReturnError] = useState("");
   /** Opened from a password reset email: a new password must be set first. */
   const [recovery, setRecovery] = useState(false);
   /** Grows when the saved session is dropped, even if none was live. */
@@ -29,6 +35,8 @@ export function useCloudAccount() {
   useEffect(() => {
     // Read before the SDK consumes and clears the link.
     if (isRecoveryLink(location.hash)) setRecovery(true);
+    const failedReturn = returnErrorText(location);
+    if (failedReturn) setReturnError(failedReturn);
     const sdk = getCloudClient();
     if (!sdk) return;
     let active = true,
@@ -38,6 +46,7 @@ export function useCloudAccount() {
     } = sdk.auth.onAuthStateChange((event, current) => {
       version++;
       if (active) {
+        if (event === "SIGNED_IN") setReturnError("");
         if (event === "PASSWORD_RECOVERY") setRecovery(true);
         if (event === "SIGNED_OUT") {
           setRecovery(false);
@@ -51,6 +60,8 @@ export function useCloudAccount() {
     sdk.auth
       .getSession()
       .then(({ data, error: failure }) => {
+        // The SDK has read the address: a reload must not repeat the error.
+        if (failedReturn) history.replaceState(null, "", returnUrl());
         if (!active || version) return;
         setSession(data.session);
         setLoading(false);
@@ -72,7 +83,9 @@ export function useCloudAccount() {
   return {
     session,
     loading,
-    error,
+    error: error || returnError,
+    /** The person moved on: the old reason must not sit next to a new answer. */
+    forgetReturnError: () => setReturnError(""),
     configured: CLOUD_CONFIGURED,
     recovery,
     signOuts,
@@ -95,20 +108,28 @@ function stopShowingPlace(userId: string): Promise<boolean> {
   ]);
 }
 
-/** Google sign-in is shown only once the Supabase project switched it on. */
-function useGoogleSignIn(enabled: boolean): boolean {
-  const [available, setAvailable] = useState(false);
+const NO_SERVICES: SocialService[] = [];
+/** Only the services switched on in the Supabase project are offered. */
+function useSocialServices(enabled: boolean): SocialService[] {
+  const [services, setServices] = useState(NO_SERVICES);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    void fetchAuthSettings().then((settings) => {
-      if (active) setAvailable(googleEnabled(settings));
+    void Promise.all([
+      fetchAuthSettings().then(googleEnabled),
+      customProviderEnabled("custom:yandex"),
+    ]).then(([google, yandex]) => {
+      if (active)
+        setServices([
+          ...(google ? (["google"] as const) : []),
+          ...(yandex ? (["yandex"] as const) : []),
+        ]);
     });
     return () => {
       active = false;
     };
   }, [enabled]);
-  return available;
+  return services;
 }
 
 export function CloudAccount({
@@ -128,7 +149,7 @@ export function CloudAccount({
   startWith?: "signin" | "signup";
 }) {
   const [mode, setMode] = useState<"signin" | "signup" | "reset">(startWith);
-  const google = useGoogleSignIn(
+  const services = useSocialServices(
     account.configured && !compact && !account.session,
   );
   const [email, setEmail] = useState("");
@@ -140,12 +161,21 @@ export function CloudAccount({
   const [letterSent, setLetterSent] = useState(false);
   const [error, setError] = useState("");
   const help = useId();
+  // "Back" from Google or Yandex can restore this page exactly as it was left.
+  useEffect(() => {
+    const wake = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(false);
+    };
+    window.addEventListener("pageshow", wake);
+    return () => window.removeEventListener("pageshow", wake);
+  }, []);
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const sdk = getCloudClient();
     if (!sdk || busy) return;
     setBusy(true);
     setError("");
+    account.forgetReturnError();
     setNotice("");
     try {
       if (mode === "reset") {
@@ -187,13 +217,14 @@ export function CloudAccount({
       setBusy(false);
     }
   }
-  async function startGoogle() {
+  async function startService(service: SocialService) {
     const sdk = getCloudClient();
     if (!sdk || busy) return;
     setBusy(true);
     setError("");
+    account.forgetReturnError();
     try {
-      await signInWithGoogle(sdk.auth);
+      await signInWithService(sdk.auth, service);
     } catch (failure) {
       setError(
         failure instanceof Error ? failure.message : "Не удалось войти.",
@@ -205,6 +236,7 @@ export function CloudAccount({
     setMode(next);
     setLetterSent(false);
     setError("");
+    account.forgetReturnError();
     setNotice("");
   }
   /** Told once that the place stays visible: the next tap signs out anyway. */
@@ -277,7 +309,7 @@ export function CloudAccount({
       )}
       <p id={help}>
         {purpose === "app" ? (
-          "Используйте свою электронную почту и пароль. Поездки и документы сохраняются отдельно для вашего аккаунта в браузере этого устройства."
+          "Поездки и документы сохраняются отдельно для вашего аккаунта в браузере этого устройства."
         ) : (
           <>
             Документ для распознавания отправляется в закрытое хранилище вашего
@@ -301,19 +333,30 @@ export function CloudAccount({
         </div>
       ) : (
         <>
-          {google && mode !== "reset" ? (
-            <div className="auth-google">
-              <button
-                type="button"
-                className="button secondary"
-                disabled={disabled || busy}
-                onClick={() => void startGoogle()}
-              >
-                <span className="auth-google-mark" aria-hidden="true">
-                  G
-                </span>
-                Войти через Google
-              </button>
+          {services.length && mode !== "reset" ? (
+            <div className="auth-services">
+              {services.map((service) => (
+                <button
+                  key={service}
+                  type="button"
+                  className="button secondary"
+                  disabled={disabled || busy}
+                  onClick={() => void startService(service)}
+                >
+                  <span
+                    className={`auth-service-mark ${service}`}
+                    aria-hidden="true"
+                  >
+                    {SOCIAL_SERVICES[service].mark}
+                  </span>
+                  Войти через {SOCIAL_SERVICES[service].title}
+                </button>
+              ))}
+              <p className="auth-services-hint">
+                Письмо и пароль не нужны. Если аккаунт уже есть, выбирайте
+                сервис с тем же адресом почты: с другим откроется новый аккаунт
+                без ваших поездок.
+              </p>
               <p className="auth-divider">
                 <span>или по почте</span>
               </p>
@@ -405,6 +448,9 @@ export function CloudAccount({
           >
             Войти
           </button>
+          {services.length
+            ? " Или выберите быстрый вход выше: письмо для него не нужно."
+            : null}
         </p>
       ) : null}
       {error || account.error ? (

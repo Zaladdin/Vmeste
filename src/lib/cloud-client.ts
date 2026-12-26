@@ -37,6 +37,28 @@ export async function fetchAuthSettings(): Promise<unknown> {
     return null;
   }
 }
+
+/**
+ * Whether a custom sign-in provider (Yandex) is switched on. The public
+ * settings do not list these, so ask for its sign-in page without following:
+ * a redirect means yes, an error answer means no. Never throws.
+ */
+export async function customProviderEnabled(
+  provider: `custom:${string}`,
+): Promise<boolean> {
+  if (!CLOUD_CONFIGURED) return false;
+  const url = new URL("auth/v1/authorize", projectUrl.replace(/\/?$/, "/"));
+  url.searchParams.set("provider", provider);
+  try {
+    const response = await fetch(url, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+    return response.type === "opaqueredirect";
+  } catch {
+    return false;
+  }
+}
 let client: SupabaseClient | null = null;
 export function getCloudClient(): SupabaseClient | null {
   if (!CLOUD_CONFIGURED) return null;

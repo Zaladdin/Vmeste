@@ -66,10 +66,24 @@ export async function setNewPassword(
   if (error) throw new Error(authErrorText(error.code));
 }
 
-/** Leave for Google's sign-in page; Supabase brings the person back here. */
-export async function signInWithGoogle(auth: Auth): Promise<void> {
+/** Services a person can sign in with instead of a password. */
+export type SocialService = "google" | "yandex";
+
+export const SOCIAL_SERVICES: Record<
+  SocialService,
+  { provider: "google" | "custom:yandex"; title: string; mark: string }
+> = {
+  google: { provider: "google", title: "Google", mark: "G" },
+  yandex: { provider: "custom:yandex", title: "Яндекс", mark: "Я" },
+};
+
+/** Leave for the service's sign-in page; Supabase brings the person back. */
+export async function signInWithService(
+  auth: Auth,
+  service: SocialService,
+): Promise<void> {
   const { error } = await auth.signInWithOAuth({
-    provider: "google",
+    provider: SOCIAL_SERVICES[service].provider,
     options: { redirectTo: returnUrl() },
   });
   if (error) throw new Error(authErrorText(error.code));
@@ -89,4 +103,26 @@ export function googleEnabled(settings: unknown): boolean {
 /** A reset link opened this page (implicit flow puts it in the hash). */
 export function isRecoveryLink(hash: string): boolean {
   return new URLSearchParams(hash.replace(/^#/, "")).get("type") === "recovery";
+}
+
+/**
+ * Why a sign-in page or a letter's link sent the person back without a
+ * session. Supabase puts the reason in the address; empty when there is none.
+ */
+export function returnErrorText(link: {
+  hash: string;
+  search: string;
+}): string {
+  const hash = new URLSearchParams(link.hash.replace(/^#/, ""));
+  const params = hash.has("error") ? hash : new URLSearchParams(link.search);
+  const reason = params.get("error");
+  if (!reason) return "";
+  const details = params.get("error_description") ?? "";
+  if (params.get("error_code") === "otp_expired")
+    return "Ссылка из письма устарела или уже использована. Попробуйте войти или запросите новое письмо.";
+  if (/user email from external provider/i.test(details))
+    return "Не удалось получить адрес почты от сервиса. Для входа через Яндекс нужен адрес Яндекс Почты. Попробуйте ещё раз или войдите другим способом.";
+  if (reason === "access_denied")
+    return "Вход отменён или не разрешён. Попробуйте ещё раз или войдите другим способом.";
+  return "Не удалось войти через этот сервис. Попробуйте ещё раз или войдите другим способом.";
 }

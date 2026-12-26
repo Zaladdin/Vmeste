@@ -232,3 +232,31 @@ describe("private cloud queue client", () => {
     expect(mocks.upload).not.toHaveBeenCalled();
   });
 });
+
+describe("custom sign-in provider", () => {
+  const enabled = async (answer: () => Promise<unknown>) => {
+    const request = vi.fn(answer);
+    vi.stubGlobal("fetch", request);
+    const { customProviderEnabled } = await import("./cloud-client");
+    const result = await customProviderEnabled("custom:yandex");
+    vi.unstubAllGlobals();
+    return { result, request };
+  };
+  it("is on when Supabase leads to the sign-in page, which is not opened", async () => {
+    const { result, request } = await enabled(async () => ({
+      type: "opaqueredirect",
+    }));
+    expect(result).toBe(true);
+    const [url, init] = request.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(url.href).toBe(
+      "https://test.supabase.co/auth/v1/authorize?provider=custom%3Ayandex",
+    );
+    expect(init.redirect).toBe("manual");
+  });
+  it("is off on an error answer or without network", async () => {
+    expect((await enabled(async () => ({ type: "cors" }))).result).toBe(false);
+    expect(
+      (await enabled(() => Promise.reject(new TypeError("network")))).result,
+    ).toBe(false);
+  });
+});
